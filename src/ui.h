@@ -1,0 +1,22 @@
+#pragma once
+// LVGL 8 user interface. No Arduino dependencies: the same code runs on the
+// device and in the host screenshot harness (test/render).
+#include <lvgl.h>
+#include "config_model.h"
+#include "state.h"
+
+typedef uint32_t (*ui_clock_fn)();   // returns millis()
+
+void ui_init(ui_clock_fn now_ms);
+// Re-render everything from a fresh snapshot (call when version changes).
+void ui_render(const PortfolioState &s, const CwConfig &cfg);
+// Once per second: clock + "updated N min ago" footers.
+void ui_tick();
+void ui_set_battery(int pct, bool charging, bool on_battery);
+void ui_set_refresh_cb(void (*cb)());
+// Setup screen when the device has no Wi-Fi/wallets yet.
+void ui_show_setup(bool show, const char *device_id);
+void ui_toast(const char *msg);
+// Programmatic navigation (used by the screenshot harness).
+void ui_goto_page(int page);
+void ui_select_asset(cw::Asset a);

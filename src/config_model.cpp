@@ -1,0 +1,143 @@
+#include "config_model.h"
+
+#include <stdio.h>
+#include <string.h>
+
+using namespace cw;
+
+static const char *KEYS[ASSET_COUNT] = {"btc", "eth", "sol"};
+
+static void copy(char *dst, size_t n, const char *src) {
+    snprintf(dst, n, "%s", src ? src : "");
+}
+
+void config_defaults(CwConfig &c) {
+    memset(&c, 0, sizeof c);
+    c.balance_interval_min = 5;
+    c.brightness = 200;
+    c.rotation = 1;  // landscape, USB-C on the left
+    copy(c.tz, sizeof c.tz, "CET-1CEST,M3.5.0,M10.5.0/3");
+    c.tls_verify = true;
+    copy(c.btc_api, sizeof c.btc_api, "https://mempool.space/api");
+    copy(c.eth_rpc, sizeof c.eth_rpc, "https://ethereum-rpc.publicnode.com");
+    copy(c.sol_rpc, sizeof c.sol_rpc, "https://api.mainnet-beta.solana.com");
+}
+
+bool config_has_wifi(const CwConfig &c) { return c.wifi_ssid[0] != 0; }
+
+int config_total_wallets(const CwConfig &c) {
+    int n = 0;
+    for (int a = 0; a < ASSET_COUNT; ++a) n += c.wallet_count[a];
+    return n;
+}
+
+static bool valid_url(const char *u) {
+    return u && strncmp(u, "https://", 8) == 0 && strlen(u) > 10 && strlen(u) < CW_URL_LEN;
+}
+
+bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t err_len) {
+    CwConfig c = live;  // work on a copy: all-or-nothing
+    if (!in.is<JsonObjectConst>()) { snprintf(err, err_len, "config must be an object"); return false; }
+
+    JsonVariantConst wifi = in["wifi"];
+    if (!wifi.isNull()) {
+        if (wifi["ssid"].is<const char *>()) {
+            const char *s = wifi["ssid"];
+            if (strlen(s) > 32) { snprintf(err, err_len, "SSID too long"); return false; }
+            copy(c.wifi_ssid, sizeof c.wifi_ssid, s);
+        }
+        if (wifi["password"].is<const char *>()) {
+            const char *p = wifi["password"];
+            if (strlen(p) > 64) { snprintf(err, err_len, "Wi-Fi password too long"); return false; }
+            copy(c.wifi_pass, sizeof c.wifi_pass, p);
+        }
+    }
+
+    JsonVariantConst wl = in["wallets"];
+    if (!wl.isNull()) {
+        for (int a = 0; a < ASSET_COUNT; ++a) {
+            JsonVariantConst arr = wl[KEYS[a]];
+            if (arr.isNull()) continue;
+            if (!arr.is<JsonArrayConst>()) { snprintf(err, err_len, "wallets.%s must be an array", KEYS[a]); return false; }
+            if (arr.size() > CW_MAX_WALLETS) { snprintf(err, err_len, "max %d %s wallets", CW_MAX_WALLETS, asset_symbol((Asset)a)); return false; }
+            uint8_t n = 0;
+            for (JsonVariantConst w : arr.as<JsonArrayConst>()) {
+                const char *addr = w.is<const char *>() ? w.as<const char *>() : (const char *)(w["address"] | "");
+                const char *label = w.is<const char *>() ? "" : (const char *)(w["label"] | "");
+                if (!addr[0]) continue;
+                if (strlen(addr) >= CW_ADDR_LEN || !is_valid_address((Asset)a, addr)) {
+                    snprintf(err, err_len, "invalid %s address: %.20s", asset_symbol((Asset)a), addr);
+                    return false;
+                }
+                copy(c.wallets[a][n].address, CW_ADDR_LEN, addr);
+                copy(c.wallets[a][n].label, CW_LABEL_LEN, label);
+                n++;
+            }
+            for (uint8_t i = n; i < CW_MAX_WALLETS; ++i) memset(&c.wallets[a][i], 0, sizeof(CwWallet));
+            c.wallet_count[a] = n;
+        }
+    }
+
+    if (in["balance_interval_min"].is<int>()) {
+        int m = in["balance_interval_min"];
+        if (m < 1 || m > 60) { snprintf(err, err_len, "balance_interval_min must be 1..60"); return false; }
+        c.balance_interval_min = (uint16_t)m;
+    }
+    if (in["brightness"].is<int>()) {
+        int b = in["brightness"];
+        if (b < 8 || b > 255) { snprintf(err, err_len, "brightness must be 8..255"); return false; }
+        c.brightness = (uint8_t)b;
+    }
+    if (in["rotation"].is<int>()) {
+        int r = in["rotation"];
+        if (r < 0 || r > 3) { snprintf(err, err_len, "rotation must be 0..3"); return false; }
+        c.rotation = (uint8_t)r;
+    }
+    if (in["tz"].is<const char *>()) {
+        const char *tz = in["tz"];
+        if (!tz[0] || strlen(tz) >= sizeof c.tz) { snprintf(err, err_len, "invalid tz"); return false; }
+        copy(c.tz, sizeof c.tz, tz);
+    }
+    if (in["tls_verify"].is<bool>()) c.tls_verify = in["tls_verify"];
+
+    JsonVariantConst ep = in["endpoints"];
+    if (!ep.isNull()) {
+        char *dst[ASSET_COUNT] = {c.btc_api, c.eth_rpc, c.sol_rpc};
+        for (int a = 0; a < ASSET_COUNT; ++a) {
+            if (!ep[KEYS[a]].is<const char *>()) continue;
+            const char *u = ep[KEYS[a]];
+            if (!valid_url(u)) { snprintf(err, err_len, "endpoints.%s must be an https:// URL", KEYS[a]); return false; }
+            copy(dst[a], CW_URL_LEN, u);
+            size_t l = strlen(dst[a]);
+            if (l && dst[a][l - 1] == '/') dst[a][l - 1] = 0;
+        }
+    }
+
+    live = c;
+    return true;
+}
+
+void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets) {
+    JsonObject wifi = out["wifi"].to<JsonObject>();
+    wifi["ssid"] = c.wifi_ssid;
+    wifi["has_password"] = c.wifi_pass[0] != 0;
+    if (include_secrets) wifi["password"] = c.wifi_pass;
+    JsonObject wl = out["wallets"].to<JsonObject>();
+    for (int a = 0; a < ASSET_COUNT; ++a) {
+        JsonArray arr = wl[KEYS[a]].to<JsonArray>();
+        for (int i = 0; i < c.wallet_count[a]; ++i) {
+            JsonObject w = arr.add<JsonObject>();
+            w["address"] = c.wallets[a][i].address;
+            w["label"] = c.wallets[a][i].label;
+        }
+    }
+    out["balance_interval_min"] = c.balance_interval_min;
+    out["brightness"] = c.brightness;
+    out["rotation"] = c.rotation;
+    out["tz"] = c.tz;
+    out["tls_verify"] = c.tls_verify;
+    JsonObject ep = out["endpoints"].to<JsonObject>();
+    ep["btc"] = c.btc_api;
+    ep["eth"] = c.eth_rpc;
+    ep["sol"] = c.sol_rpc;
+}

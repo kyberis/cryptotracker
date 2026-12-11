@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crypto Wallet Leaf · Configurador</title>
+<style>
+  :root {
+    --bg: #07090d; --panel: #0f141c; --panel2: #161d28; --line: #232c3a;
+    --tx: #f1f5f9; --tx2: #94a3b8; --dim: #5b6676;
+    --up: #34d399; --dn: #f87171; --warn: #fbbf24; --accent: #7b8ff0;
+    --btc: #f7931a; --eth: #7b8ff0; --sol: #14f195;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--tx); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  header { display: flex; align-items: center; gap: 14px; padding: 18px 28px; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: rgba(7,9,13,.92); backdrop-filter: blur(8px); z-index: 5; }
+  header h1 { font-size: 18px; margin: 0; font-weight: 650; }
+  header .coins { display: flex; gap: 4px; }
+  .coin { width: 22px; height: 22px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #000; font-weight: 800; font-size: 12px; }
+  .coin.btc { background: var(--btc); } .coin.eth { background: var(--eth); } .coin.sol { background: var(--sol); }
+  .grow { flex: 1; }
+  .badge { font-size: 13px; padding: 4px 10px; border-radius: 99px; background: var(--panel2); color: var(--tx2); }
+  .badge.ok { color: var(--up); background: rgba(52,211,153,.12); }
+  .badge.err { color: var(--dn); background: rgba(248,113,113,.12); }
+  main { max-width: 980px; margin: 0 auto; padding: 24px 28px 80px; display: grid; gap: 20px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; }
+  section h2 { margin: 0 0 4px; font-size: 16px; font-weight: 650; display: flex; align-items: center; gap: 10px; }
+  section p.hint { margin: 0 0 16px; color: var(--tx2); font-size: 13px; }
+  label { display: block; font-size: 12px; color: var(--tx2); margin: 0 0 5px; letter-spacing: .02em; }
+  input, select { width: 100%; background: var(--bg); color: var(--tx); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; outline: none; }
+  input:focus, select:focus { border-color: var(--accent); }
+  input.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 13px; }
+  input.bad { border-color: var(--dn); }
+  input.good { border-color: rgba(52,211,153,.6); }
+  button { font: inherit; border: 0; border-radius: 10px; padding: 10px 16px; cursor: pointer; background: var(--panel2); color: var(--tx); border: 1px solid var(--line); }
+  button:hover:not(:disabled) { border-color: var(--tx2); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.primary { background: var(--tx); color: #000; border-color: var(--tx); font-weight: 650; }
+  button.danger { color: var(--dn); }
+  button.small { padding: 6px 10px; font-size: 13px; }
+  button.icon { padding: 8px 11px; }
+  .row { display: grid; gap: 12px; grid-template-columns: 1fr 1fr; }
+  .row3 { display: grid; gap: 12px; grid-template-columns: 1fr 1fr 1fr; }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .wallet-group { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+  .wallet-group:first-of-type { border-top: 0; margin-top: 0; padding-top: 0; }
+  .wallet-group h3 { margin: 0 0 10px; font-size: 14px; display: flex; gap: 8px; align-items: center; }
+  .wallet-row { display: grid; grid-template-columns: 1fr 150px auto auto; gap: 8px; margin-bottom: 8px; align-items: start; }
+  .wallet-row .msg { grid-column: 1 / -1; font-size: 12px; margin: -2px 0 4px 2px; min-height: 0; }
+  .msg.ok { color: var(--up); } .msg.err { color: var(--dn); } .msg.info { color: var(--tx2); }
+  .status-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+  .stat { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; }
+  .stat .k { font-size: 12px; color: var(--tx2); }
+  .stat .v { font-size: 18px; font-weight: 650; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13px; }
+  td, th { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--tx2); font-weight: 500; }
+  td.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  details summary { cursor: pointer; color: var(--tx2); font-size: 13px; margin-top: 6px; }
+  pre#log { background: #000; border: 1px solid var(--line); border-radius: 10px; padding: 10px; height: 220px; overflow: auto; font-size: 12px; color: var(--tx2); margin: 10px 0 0; white-space: pre-wrap; }
+  .hero { text-align: center; padding: 40px 20px; }
+  .hero h2 { justify-content: center; font-size: 22px; }
+  .hero p { color: var(--tx2); max-width: 560px; margin: 8px auto 22px; }
+  .hidden { display: none !important; }
+  .range { display: flex; gap: 10px; align-items: center; }
+  .range output { min-width: 36px; text-align: right; color: var(--tx2); }
+  .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--line); padding: 12px 18px; border-radius: 12px; z-index: 10; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--tx); }
+  .check input { width: auto; }
+  @media (max-width: 720px) { .row, .row3, .status-grid { grid-template-columns: 1fr; } .wallet-row { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="coins"><span class="coin btc">B</span><span class="coin eth">E</span><span class="coin sol">S</span></div>
+  <h1>Crypto Wallet Leaf · Configurador</h1>
+  <div class="grow"></div>
+  <span id="connBadge" class="badge">Desconectado</span>
+  <button id="btnConnect" class="primary">Conectar por USB</button>
+</header>
+
+<main>
+  <section id="unsupported" class="hero hidden">
+    <h2>Navegador no compatible</h2>
+    <p>Este configurador habla con el dispositivo por USB usando <b>Web Serial</b>, disponible en <b>Google Chrome</b>, <b>Microsoft Edge</b>, Brave u Opera (escritorio). Abre esta página en uno de ellos.</p>
+  </section>
+
+  <section id="intro" class="hero">
+    <h2>Conecta tu T4-S3</h2>
+    <p>Enchufa el dispositivo por USB-C, pulsa <b>Conectar por USB</b> y elige el puerto (suele llamarse “USB JTAG/serial debug unit” o “ESP32-S3”). Tus claves privadas nunca se piden: solo direcciones públicas.</p>
+    <button id="btnConnect2" class="primary">Conectar por USB</button>
+  </section>
+
+  <div id="app" class="hidden" style="display:grid;gap:20px">
+    <section>
+      <h2>Estado del dispositivo <span id="devId" class="badge mono"></span></h2>
+      <p class="hint" id="devInfo"></p>
+      <div class="status-grid">
+        <div class="stat"><div class="k">WiFi</div><div class="v" id="stWifi">—</div></div>
+        <div class="stat"><div class="k">Valor total</div><div class="v" id="stTotal">—</div></div>
+        <div class="stat"><div class="k">Saldos leídos</div><div class="v" id="stBal">—</div></div>
+        <div class="stat"><div class="k">Próxima lectura</div><div class="v" id="stNext">—</div></div>
+      </div>
+      <table id="stTable"><thead><tr><th>Activo</th><th>Wallet</th><th class="num">Saldo</th><th class="num">Precio</th><th class="num">Valor USD</th></tr></thead><tbody></tbody></table>
+      <div class="actions" style="margin-top:14px">
+        <button id="btnRefresh" class="small">Leer saldos ahora</button>
+        <button id="btnReboot" class="small">Reiniciar</button>
+        <div class="grow"></div>
+        <button id="btnFactory" class="small danger">Restablecer de fábrica</button>
+      </div>
+    </section>
+
+    <section>
+      <h2>WiFi</h2>
+      <p class="hint">Red de 2,4 GHz a la que se conectará el dispositivo para leer saldos y precios.</p>
+      <div class="row">
+        <div>
+          <label for="ssid">Red (SSID)</label>
+          <div style="display:flex;gap:8px">
+            <input id="ssid" list="ssidList" autocomplete="off" placeholder="Nombre de tu WiFi">
+            <button id="btnScan" class="icon" title="Buscar redes">Buscar</button>
+          </div>
+          <datalist id="ssidList"></datalist>
+        </div>
+        <div>
+          <label for="pass">Contraseña</label>
+          <input id="pass" type="password" autocomplete="new-password" placeholder="Contraseña del WiFi">
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>Wallets</h2>
+      <p class="hint">Direcciones <b>públicas</b> de donde el dispositivo leerá la cantidad de BTC, ETH y SOL (hasta 4 por moneda; se suman). Pulsa <b>Comprobar</b> para validar la dirección y ver su saldo actual.</p>
+      <div id="wallets"></div>
+    </section>
+
+    <section>
+      <h2>Preferencias</h2>
+      <div class="row3" style="margin-top:12px">
+        <div>
+          <label for="interval">Leer saldos cada</label>
+          <select id="interval">
+            <option value="1">1 minuto</option><option value="2">2 minutos</option><option value="5">5 minutos</option>
+            <option value="10">10 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">60 minutos</option>
+          </select>
+        </div>
+        <div>
+          <label for="rotation">Orientación</label>
+          <select id="rotation">
+            <option value="1">Horizontal (USB-C a la izquierda)</option>
+            <option value="3">Horizontal (USB-C a la derecha)</option>
+            <option value="0">Vertical (USB-C abajo)</option>
+            <option value="2">Vertical (USB-C arriba)</option>
+          </select>
+        </div>
+        <div>
+          <label for="tz">Zona horaria (reloj)</label>
+          <select id="tz"></select>
+        </div>
+      </div>
+      <div style="margin-top:14px">
+        <label for="brightness">Brillo</label>
+        <div class="range"><input id="brightness" type="range" min="8" max="255" step="1"><output id="brightnessOut"></output></div>
+      </div>
+      <details style="margin-top:12px">
+        <summary>Avanzado: servidores de datos</summary>
+        <div class="row3" style="margin-top:12px">
+          <div><label for="epBtc">API Bitcoin (Esplora)</label><input id="epBtc" class="mono"></div>
+          <div><label for="epEth">RPC Ethereum</label><input id="epEth" class="mono"></div>
+          <div><label for="epSol">RPC Solana</label><input id="epSol" class="mono"></div>
+        </div>
+        <label class="check" style="margin-top:12px"><input id="tlsVerify" type="checkbox"> Verificar certificados HTTPS (recomendado)</label>
+        <p class="hint" style="margin-top:8px">Precios y gráficos: Binance (data-api.binance.vision), sin clave. Los saldos se leen on-chain directamente desde el dispositivo.</p>
+      </details>
+    </section>
+
+    <div class="actions">
+      <button id="btnSave" class="primary">Guardar en el dispositivo</button>
+      <span id="saveMsg" class="msg"></span>
+    </div>
+
+    <section>
+      <details>
+        <summary>Registro serie del dispositivo</summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+  </div>
+</main>
+<div id="toast" class="toast hidden"></div>
+
+<script>
+'use strict';
+// ───────────────────────── address validation ─────────────────────────
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+function b58decode(s) {
+  let n = 0n;
+  for (const c of s) { const i = B58.indexOf(c); if (i < 0) return null; n = n * 58n + BigInt(i); }
+  const bytes = [];
+  while (n > 0n) { bytes.unshift(Number(n % 256n)); n /= 256n; }
+  for (const c of s) { if (c !== '1') break; bytes.unshift(0); }
+  return new Uint8Array(bytes);
+}
+async function sha256(b) { return new Uint8Array(await crypto.subtle.digest('SHA-256', b)); }
+const BECH = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+function bech32Polymod(v) {
+  const G = [0x3b6a57b2, 0x26508e6d, 0x1ea119fa, 0x3d4233dd, 0x2a1462b3];
+  let chk = 1;
+  for (const x of v) { const b = chk >>> 25; chk = ((chk & 0x1ffffff) << 5) ^ x; for (let i = 0; i < 5; i++) if ((b >>> i) & 1) chk ^= G[i]; }
+  return chk >>> 0;
+}
+function bech32Valid(addr) {
+  const a = addr.toLowerCase();
+  if (addr !== a && addr !== addr.toUpperCase()) return false;
+  const p = a.lastIndexOf('1');
+  if (p < 1 || a.slice(0, p) !== 'bc' || a.length - p < 7) return false;
+  const data = [...a.slice(p + 1)].map(c => BECH.indexOf(c));
+  if (data.some(d => d < 0)) return false;
+  const hrp = a.slice(0, p);
+  const exp = [...hrp].map(c => c.charCodeAt(0) >> 5).concat([0], [...hrp].map(c => c.charCodeAt(0) & 31));
+  const pm = bech32Polymod(exp.concat(data));
+  const ver = data[0];
+  return (ver === 0 && pm === 1) || (ver >= 1 && ver <= 16 && pm === 0x2bc830a3);
+}
+async function validate(asset, addr) {
+  if (!addr) return 'Vacía';
+  if (asset === 'btc') {
+    if (/^bc1/i.test(addr)) return bech32Valid(addr) ? null : 'Dirección bech32 inválida (checksum)';
+    if (/^[13]/.test(addr)) {
+      const d = b58decode(addr);
+      if (!d || d.length !== 25) return 'Dirección Base58 inválida';
+      const h = await sha256(await sha256(d.slice(0, 21)));
+      return h.slice(0, 4).every((x, i) => x === d[21 + i]) ? null : 'Checksum Base58 incorrecto';
+    }
+    if (/^(xpub|ypub|zpub)/.test(addr)) return 'Las xpub no están soportadas: usa direcciones individuales';
+    return 'Debe empezar por bc1, 1 o 3 (mainnet)';
+  }
+  if (asset === 'eth') return /^0x[0-9a-fA-F]{40}$/.test(addr) ? null : 'Debe ser 0x + 40 caracteres hexadecimales';
+  if (asset === 'sol') {
+    const d = b58decode(addr);
+    return d && d.length === 32 ? null : 'Dirección Solana inválida (Base58 de 32 bytes)';
+  }
+}
+
+// ───────────────────────── live balance lookup (browser side) ─────────
+async function lookupBalance(asset, addr, ep) {
+  const post = (url, method, params) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) }).then(r => r.json());
+  if (asset === 'btc') {
+    const r = await fetch(`${ep.btc}/address/${addr}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const j = await r.json();
+    const s = (j.chain_stats.funded_txo_sum - j.chain_stats.spent_txo_sum) + (j.mempool_stats.funded_txo_sum - j.mempool_stats.spent_txo_sum);
+    return s / 1e8;
+  }
+  if (asset === 'eth') {
+    const j = await post(ep.eth, 'eth_getBalance', [addr, 'latest']);
+    if (!j.result) throw new Error(j.error?.message || 'sin resultado');
+    return Number(BigInt(j.result)) / 1e18;
+  }
+  if (asset === 'sol') {
+    const j = await post(ep.sol, 'getBalance', [addr, { commitment: 'confirmed' }]);
+    if (j.result?.value == null) throw new Error(j.error?.message || 'sin resultado');
+    return j.result.value / 1e9;
+  }
+}
+
+// ───────────────────────── serial transport ───────────────────────────
+const enc = new TextEncoder();
+let port = null, writer = null, reading = false, nextId = 1;
+const pending = new Map();
+const $ = id => document.getElementById(id);
+
+function log(line) {
+  const el = $('log');
+  el.textContent += line + '\n';
+  if (el.textContent.length > 60000) el.textContent = el.textContent.slice(-40000);
+  el.scrollTop = el.scrollHeight;
+}
+
+async function readLoop() {
+  const decoder = new TextDecoderStream();
+  const done = port.readable.pipeTo(decoder.writable).catch(() => {});
+  const reader = decoder.readable.getReader();
+  let buf = '';
+  reading = true;
+  try {
+    while (reading) {
+      const { value, done: d } = await reader.read();
+      if (d) break;
+      buf += value;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).replace(/\r$/, '');
+        buf = buf.slice(i + 1);
+        if (line.startsWith('@CW ')) {
+          try {
+            const msg = JSON.parse(line.slice(4));
+            const p = pending.get(msg.id);
+            if (p) { pending.delete(msg.id); clearTimeout(p.t); p.resolve(msg); }
+          } catch { log('!! respuesta ilegible: ' + line); }
+        } else if (line.trim()) log(line);
+      }
+    }
+  } catch (e) { log('!! ' + e.message); }
+  finally { reader.releaseLock(); await done; onDisconnected(); }
+}
+
+function send(cmd, extra = {}, timeout = 6000) {
+  return new Promise(async (resolve, reject) => {
+    if (!writer) return reject(new Error('No conectado'));
+    const id = nextId++;
+    const t = setTimeout(() => { pending.delete(id); reject(new Error(`Sin respuesta a "${cmd}"`)); }, timeout);
+    pending.set(id, { resolve, t });
+    try { await writer.write(enc.encode(JSON.stringify({ id, cmd, ...extra }) + '\n')); }
+    catch (e) { clearTimeout(t); pending.delete(id); reject(e); }
+  });
+}
+
+async function connect() {
+  if (!('serial' in navigator)) return;
+  try {
+    port = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a }] })
+      .catch(() => navigator.serial.requestPort());
+    await port.open({ baudRate: 115200, bufferSize: 65536 });
+    // Keep the ESP32-S3 running: release RTS before DTR (RTS high + DTR low = reset).
+    await port.setSignals({ requestToSend: false }).catch(() => {});
+    await port.setSignals({ dataTerminalReady: false }).catch(() => {});
+    writer = port.writable.getWriter();
+    readLoop();
+    setBadge('Conectando…');
+    let hello = null;
+    for (let i = 0; i < 8 && !hello; i++) {
+      try { hello = await send('hello', {}, 1500); } catch { await new Promise(r => setTimeout(r, 500)); }
+    }
+    if (!hello || hello.device !== 'crypto-wallet-leaf') throw new Error('El dispositivo no responde. ¿Tiene el firmware Crypto Wallet Leaf?');
+    $('devId').textContent = 'CW-' + hello.mac.replaceAll(':', '').slice(-4);
+    $('devInfo').textContent = `Firmware ${hello.fw} · MAC ${hello.mac}`;
+    maxWallets = hello.max_wallets || 4;
+    const got = await send('get');
+    fillForm(got.config);
+    setBadge('Conectado', 'ok');
+    $('intro').classList.add('hidden');
+    $('app').classList.remove('hidden');
+    $('btnConnect').textContent = 'Desconectar';
+    pollStatus();
+  } catch (e) {
+    toast(e.message);
+    setBadge('Error', 'err');
+    await disconnect();
+  }
+}
+
+async function disconnect() {
+  reading = false;
+  clearTimeout(statusTimer);
+  try { writer?.releaseLock(); } catch {}
+  try { await port?.close(); } catch {}
+  writer = null; port = null;
+  onDisconnected();
+}
+
+function onDisconnected() {
+  if (writer) return;
+  setBadge('Desconectado');
+  $('btnConnect').textContent = 'Conectar por USB';
+}
+
+function setBadge(text, cls = '') { const b = $('connBadge'); b.textContent = text; b.className = 'badge ' + cls; }
+function toast(msg, ms = 3500) { const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add('hidden'), ms); }
+
+// ───────────────────────── form ───────────────────────────────────────
+const ASSETS = [['btc', 'Bitcoin', 'B'], ['eth', 'Ethereum', 'E'], ['sol', 'Solana', 'S']];
+const PLACEHOLDER = { btc: 'bc1q… / 1… / 3…', eth: '0x…', sol: 'p. ej. 7Hq…mZ4p' };
+const TZS = [
+  ['Europa/Madrid, París, Berlín', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europa/Londres, Lisboa', 'GMT0BST,M3.5.0/1,M10.5.0'],
+  ['Islas Canarias', 'WET0WEST,M3.5.0/1,M10.5.0'], ['UTC', 'UTC0'],
+  ['México (CDMX)', 'CST6'], ['Colombia, Perú, Ecuador', '<-05>5'], ['Venezuela, Bolivia', '<-04>4'],
+  ['Chile (continental)', '<-04>4<-03>,M9.1.6/24,M4.1.6/24'], ['Argentina, Uruguay', '<-03>3'],
+  ['Brasil (São Paulo)', '<-03>3'], ['EE. UU. Este (Nueva York)', 'EST5EDT,M3.2.0,M11.1.0'],
+  ['EE. UU. Pacífico (Los Ángeles)', 'PST8PDT,M3.2.0,M11.1.0'],
+];
+let maxWallets = 4, current = null;
+const endpoints = () => ({ btc: $('epBtc').value.trim().replace(/\/$/, ''), eth: $('epEth').value.trim(), sol: $('epSol').value.trim() });
+
+function walletRow(asset, w = { address: '', label: '' }) {
+  const row = document.createElement('div');
+  row.className = 'wallet-row';
+  row.innerHTML = `<input class="mono addr" placeholder="${PLACEHOLDER[asset]}" spellcheck="false" autocomplete="off">
+    <input class="label" placeholder="Etiqueta (opcional)" maxlength="23">
+    <button class="small check-btn">Comprobar</button>
+    <button class="small danger rm" title="Quitar">✕</button>
+    <div class="msg"></div>`;
+  const addr = row.querySelector('.addr'), msg = row.querySelector('.msg');
+  addr.value = w.address; row.querySelector('.label').value = w.label || '';
+  const check = async (online) => {
+    const a = addr.value.trim();
+    addr.value = a;
+    msg.className = 'msg'; msg.textContent = ''; addr.classList.remove('bad', 'good');
+    if (!a) return true;
+    const err = await validate(asset, a);
+    if (err) { addr.classList.add('bad'); msg.className = 'msg err'; msg.textContent = err; return false; }
+    addr.classList.add('good');
+    if (online) {
+      msg.className = 'msg info'; msg.textContent = 'Consultando saldo…';
+      try {
+        const bal = await lookupBalance(asset, a, endpoints());
+        msg.className = 'msg ok';
+        msg.textContent = `✓ Saldo actual: ${bal.toLocaleString('es-ES', { maximumFractionDigits: 8 })} ${asset.toUpperCase()}`;
+      } catch (e) { msg.className = 'msg err'; msg.textContent = `Formato correcto, pero no se pudo leer el saldo: ${e.message}`; }
+    }
+    return true;
+  };
+  row._check = check;
+  addr.addEventListener('change', () => check(false));
+  row.querySelector('.check-btn').onclick = () => check(true);
+  row.querySelector('.rm').onclick = () => { const g = row.parentElement; row.remove(); updateAddBtn(g); };
+  return row;
+}
+
+function updateAddBtn(list) { const btn = list.parentElement.querySelector('.add'); btn.disabled = list.children.length >= maxWallets; }
+
+function buildWallets(cfg) {
+  const host = $('wallets');
+  host.innerHTML = '';
+  for (const [k, name, g] of ASSETS) {
+    const grp = document.createElement('div');
+    grp.className = 'wallet-group';
+    grp.innerHTML = `<h3><span class="coin ${k}">${g}</span>${name}</h3><div class="list" data-asset="${k}"></div>
+      <button class="small add">+ Añadir dirección ${k.toUpperCase()}</button>`;
+    const list = grp.querySelector('.list');
+    const ws = cfg.wallets?.[k] || [];
+    (ws.length ? ws : [{ address: '' }]).forEach(w => list.appendChild(walletRow(k, w)));
+    grp.querySelector('.add').onclick = () => { list.appendChild(walletRow(k)); updateAddBtn(list); };
+    host.appendChild(grp);
+    updateAddBtn(list);
+    list.querySelectorAll('.wallet-row').forEach(r => r._check(false));
+  }
+}
+
+function fillForm(cfg) {
+  current = cfg;
+  $('ssid').value = cfg.wifi.ssid || '';
+  $('pass').value = '';
+  $('pass').placeholder = cfg.wifi.has_password ? '•••••••• (sin cambios)' : 'Contraseña del WiFi';
+  $('interval').value = String(cfg.balance_interval_min);
+  if (![...$('interval').options].some(o => o.value === String(cfg.balance_interval_min)))
+    $('interval').add(new Option(`${cfg.balance_interval_min} minutos`, cfg.balance_interval_min, true, true));
+  $('rotation').value = String(cfg.rotation);
+  $('tz').innerHTML = '';
+  let found = false;
+  for (const [n, v] of TZS) { const o = new Option(n, v); if (v === cfg.tz && !found) { o.selected = true; found = true; } $('tz').add(o); }
+  if (!found) $('tz').add(new Option(`Personalizada (${cfg.tz})`, cfg.tz, true, true));
+  $('brightness').value = cfg.brightness; $('brightnessOut').textContent = cfg.brightness;
+  $('epBtc').value = cfg.endpoints.btc; $('epEth').value = cfg.endpoints.eth; $('epSol').value = cfg.endpoints.sol;
+  $('tlsVerify').checked = cfg.tls_verify;
+  buildWallets(cfg);
+}
+
+async function save() {
+  const msg = $('saveMsg');
+  msg.className = 'msg info'; msg.textContent = 'Validando…';
+  const wallets = {};
+  let ok = true;
+  for (const list of document.querySelectorAll('.list')) {
+    const asset = list.dataset.asset;
+    wallets[asset] = [];
+    for (const row of list.querySelectorAll('.wallet-row')) {
+      if (!(await row._check(false))) ok = false;
+      const address = row.querySelector('.addr').value.trim();
+      if (address) wallets[asset].push({ address, label: row.querySelector('.label').value.trim() });
+    }
+  }
+  if (!ok) { msg.className = 'msg err'; msg.textContent = 'Revisa las direcciones marcadas en rojo.'; return; }
+  if (!Object.values(wallets).some(a => a.length)) { msg.className = 'msg err'; msg.textContent = 'Añade al menos una dirección.'; return; }
+  if (!$('ssid').value.trim()) { msg.className = 'msg err'; msg.textContent = 'Indica la red WiFi.'; return; }
+  const config = {
+    wifi: { ssid: $('ssid').value.trim() },
+    wallets,
+    balance_interval_min: +$('interval').value,
+    brightness: +$('brightness').value,
+    rotation: +$('rotation').value,
+    tz: $('tz').value,
+    tls_verify: $('tlsVerify').checked,
+    endpoints: endpoints(),
+  };
+  if ($('pass').value) config.wifi.password = $('pass').value;
+  try {
+    const r = await send('set', { config });
+    if (!r.ok) throw new Error(r.error);
+    fillForm(r.config);
+    msg.className = 'msg ok';
+    msg.textContent = r.reboot ? '✓ Guardado. El dispositivo se reinicia para aplicar la orientación…' : '✓ Guardado. El dispositivo ya está leyendo los saldos.';
+    if (r.reboot) setTimeout(() => location.reload(), 2500);
+  } catch (e) { msg.className = 'msg err'; msg.textContent = 'Error al guardar: ' + e.message; }
+}
+
+// ───────────────────────── status polling ─────────────────────────────
+let statusTimer = null;
+const usd = v => v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: v < 100 ? 2 : 0 });
+const ago = s => s < 0 ? 'nunca' : s < 60 ? `hace ${s}s` : `hace ${Math.floor(s / 60)} min`;
+async function pollStatus() {
+  clearTimeout(statusTimer);
+  if (!writer) return;
+  try {
+    const { status: s } = await send('status');
+    const W = { online: `Conectado · ${s.ip}`, connecting: 'Conectando…', offline: 'Sin conexión', no_config: 'Sin configurar' };
+    $('stWifi').textContent = W[s.wifi] || s.wifi;
+    $('stWifi').style.color = s.wifi === 'online' ? 'var(--up)' : s.wifi === 'offline' ? 'var(--dn)' : '';
+    $('stTotal').textContent = s.total_usd > 0 ? usd(s.total_usd) : '—';
+    $('stBal').textContent = ago(s.balances_age_s);
+    $('stNext').textContent = s.next_balances_s >= 0 ? `en ${Math.floor(s.next_balances_s / 60)}:${String(s.next_balances_s % 60).padStart(2, '0')}` : '—';
+    const tb = $('stTable').querySelector('tbody');
+    tb.innerHTML = '';
+    for (const [k, name] of ASSETS) {
+      const a = s.assets[k];
+      if (!a.wallets.length) continue;
+      for (const w of a.wallets) {
+        const tr = document.createElement('tr');
+        const short = w.address.length > 16 ? w.address.slice(0, 8) + '…' + w.address.slice(-6) : w.address;
+        const st = w.ok ? '' : ` <span style="color:var(--dn)">${w.error || 'pendiente'}</span>`;
+        tr.innerHTML = `<td>${name}</td><td class="mono">${short}${st}</td><td class="num">${w.balance.toLocaleString('es-ES', { maximumFractionDigits: 8 })}</td>
+          <td class="num">${a.price ? usd(a.price) : '—'}</td><td class="num">${a.price ? usd(w.balance * a.price) : '—'}</td>`;
+        tb.appendChild(tr);
+      }
+    }
+  } catch (e) { /* device busy (e.g. TLS handshake) — try again */ }
+  statusTimer = setTimeout(pollStatus, 4000);
+}
+
+// ───────────────────────── wiring ─────────────────────────────────────
+if (!('serial' in navigator)) { $('unsupported').classList.remove('hidden'); $('intro').classList.add('hidden'); $('btnConnect').disabled = true; }
+$('btnConnect').onclick = () => (writer ? disconnect() : connect());
+$('btnConnect2').onclick = connect;
+$('btnSave').onclick = save;
+$('brightness').oninput = e => ($('brightnessOut').textContent = e.target.value);
+$('btnRefresh').onclick = async () => { await send('refresh').catch(e => toast(e.message)); toast('Leyendo saldos on-chain…'); setTimeout(pollStatus, 3000); };
+$('btnReboot').onclick = async () => { await send('reboot').catch(() => {}); toast('Reiniciando…'); setTimeout(() => location.reload(), 2500); };
+$('btnFactory').onclick = async () => {
+  if (!confirm('¿Borrar WiFi, wallets y preferencias del dispositivo?')) return;
+  await send('factory_reset').catch(() => {});
+  toast('Restablecido. Reiniciando…'); setTimeout(() => location.reload(), 2500);
+};
+$('btnScan').onclick = async () => {
+  $('btnScan').disabled = true; $('btnScan').textContent = 'Buscando…';
+  try {
+    const r = await send('scan', {}, 15000);
+    $('ssidList').innerHTML = '';
+    r.networks.sort((a, b) => b.rssi - a.rssi).forEach(n => $('ssidList').appendChild(new Option(`${n.rssi} dBm${n.secure ? '' : ' · abierta'}`, n.ssid)));
+    toast(`${r.networks.length} redes encontradas — elige una en el campo SSID`);
+    $('ssid').focus();
+  } catch (e) { toast(e.message); }
+  $('btnScan').disabled = false; $('btnScan').textContent = 'Buscar';
+};
+navigator.serial?.addEventListener('disconnect', e => { if (e.target === port) { writer = null; port = null; onDisconnected(); toast('Dispositivo desconectado'); } });
+</script>
+</body>
+</html>

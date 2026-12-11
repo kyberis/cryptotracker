@@ -1,0 +1,104 @@
+// Host screenshot harness: renders the real UI (src/ui.cpp) with LVGL 8.4 into
+// a framebuffer and writes a raw RGB888 file. Usage: render W H scenario out.rgb
+#include <lvgl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <vector>
+#include "../../src/ui.h"
+#include "fixture.h"
+
+static int W, H;
+static std::vector<uint8_t> fb;
+
+static void flush(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *c) {
+    for (int y = a->y1; y <= a->y2; ++y)
+        for (int x = a->x1; x <= a->x2; ++x, ++c) {
+            uint32_t v = lv_color_to32(*c);
+            uint8_t *p = &fb[(y * W + x) * 3];
+            p[0] = (v >> 16) & 0xff; p[1] = (v >> 8) & 0xff; p[2] = v & 0xff;
+        }
+    lv_disp_flush_ready(d);
+}
+
+static uint32_t now_ms() { return 1000000; }
+
+static void load(AssetState &a, const double *tick, const float *r0, int n0, const float *r1, int n1, const float *r2, int n2) {
+    a.price = tick[0]; a.change_pct = tick[1]; a.high24 = tick[2]; a.low24 = tick[3]; a.price_ok = true;
+    memcpy(a.chart[0], r0, n0 * 4); a.chart_n[0] = n0;
+    memcpy(a.chart[1], r1, n1 * 4); a.chart_n[1] = n1;
+    memcpy(a.chart[2], r2, n2 * 4); a.chart_n[2] = n2;
+}
+#define N(x) (int)(sizeof(x) / sizeof(x[0]))
+
+int main(int argc, char **argv) {
+    if (argc < 5) return 1;
+    W = atoi(argv[1]); H = atoi(argv[2]);
+    const char *sc = argv[3];
+    fb.assign(W * H * 3, 0);
+    setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+
+    lv_init();
+    static lv_disp_draw_buf_t db;
+    static std::vector<lv_color_t> buf(W * H);
+    lv_disp_draw_buf_init(&db, buf.data(), NULL, W * H);
+    static lv_disp_drv_t drv;
+    lv_disp_drv_init(&drv);
+    drv.hor_res = W; drv.ver_res = H; drv.flush_cb = flush; drv.draw_buf = &db; drv.full_refresh = 1;
+    lv_disp_drv_register(&drv);
+
+    CwConfig cfg;
+    config_defaults(cfg);
+    strcpy(cfg.wifi_ssid, "casa");
+    const char *btc[] = {"bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh", "bc1q9vza2e8x573nczrlzms0wvx3gsqjx7vavgkx0l"};
+    strcpy(cfg.wallets[0][0].address, btc[0]); strcpy(cfg.wallets[0][0].label, "Ledger");
+    strcpy(cfg.wallets[0][1].address, btc[1]); strcpy(cfg.wallets[0][1].label, "Sparrow");
+    cfg.wallet_count[0] = 2;
+    strcpy(cfg.wallets[1][0].address, "0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe"); strcpy(cfg.wallets[1][0].label, "MetaMask");
+    cfg.wallet_count[1] = 1;
+    strcpy(cfg.wallets[2][0].address, "9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"); strcpy(cfg.wallets[2][0].label, "Phantom");
+    cfg.wallet_count[2] = 1;
+
+    static PortfolioState st;
+    memset(&st, 0, sizeof st);
+    load(st.assets[0], FX_BTC_TICK, FX_BTC_R0, N(FX_BTC_R0), FX_BTC_R1, N(FX_BTC_R1), FX_BTC_R2, N(FX_BTC_R2));
+    load(st.assets[1], FX_ETH_TICK, FX_ETH_R0, N(FX_ETH_R0), FX_ETH_R1, N(FX_ETH_R1), FX_ETH_R2, N(FX_ETH_R2));
+    load(st.assets[2], FX_SOL_TICK, FX_SOL_R0, N(FX_SOL_R0), FX_SOL_R1, N(FX_SOL_R1), FX_SOL_R2, N(FX_SOL_R2));
+    double bal[3][2] = {{0.62, 0.23}, {8.5, 0}, {120, 0}};
+    for (int a = 0; a < 3; ++a) {
+        for (int i = 0; i < cfg.wallet_count[a]; ++i) {
+            st.assets[a].wallets[i] = {bal[a][i], true, true, ""};
+            st.assets[a].balance += bal[a][i];
+        }
+    }
+    st.phase = NET_ONLINE;
+    st.balances_at_ms = now_ms() - 128000;
+    st.next_balances_ms = st.balances_at_ms + 5 * 60000;
+    st.prices_at_ms = now_ms() - 20000;
+
+    ui_init(now_ms);
+    ui_set_battery(78, false, true);
+
+    if (!strcmp(sc, "setup")) {
+        CwConfig empty; config_defaults(empty);
+        PortfolioState e; memset(&e, 0, sizeof e); e.phase = NET_NO_CONFIG;
+        ui_render(e, empty);
+        ui_show_setup(true, "CW-3F9A");
+    } else if (!strcmp(sc, "loading")) {
+        PortfolioState e; memset(&e, 0, sizeof e); e.phase = NET_CONNECTING;
+        ui_render(e, cfg);
+    } else {
+        ui_render(st, cfg);
+        if (!strcmp(sc, "detail-btc")) { ui_select_asset(cw::BTC); ui_goto_page(1); }
+        if (!strcmp(sc, "detail-eth")) { ui_select_asset(cw::ETH); ui_goto_page(1); }
+        if (!strcmp(sc, "detail-sol")) { ui_select_asset(cw::SOL); ui_goto_page(1); }
+        if (!strcmp(sc, "dist")) ui_goto_page(2);
+    }
+    for (int i = 0; i < 5; ++i) { lv_tick_inc(50); lv_timer_handler(); }
+    lv_obj_invalidate(lv_scr_act());
+    lv_refr_now(NULL);
+    FILE *f = fopen(argv[4], "wb");
+    fwrite(fb.data(), 1, fb.size(), f);
+    fclose(f);
+    return 0;
+}

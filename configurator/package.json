@@ -1,0 +1,9 @@
+{
+  "name": "crypto-wallet-leaf-configurator",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Local app to configure the Crypto Wallet Leaf (LilyGO T4-S3) over USB",
+  "type": "module",
+  "scripts": { "start": "node start.mjs" },
+  "engines": { "node": ">=18" }
+}

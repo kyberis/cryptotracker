@@ -1,0 +1,107 @@
+#include <unity.h>
+#include <string.h>
+#include "../../src/parse.h"
+
+using namespace cw;
+
+void setUp() {}
+void tearDown() {}
+
+static void test_wei() {
+    double e = 0;
+    TEST_ASSERT_TRUE(parse_hex_wei_to_eth("0x1bc16d674ec80000", e));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-12, 2.0, e);
+    // 25 ETH > 2^64 wei
+    TEST_ASSERT_TRUE(parse_hex_wei_to_eth("0x15af1d78b58c400000", e));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 400.0, e);
+    TEST_ASSERT_TRUE(parse_hex_wei_to_eth("0x0", e));
+    TEST_ASSERT_EQUAL_DOUBLE(0.0, e);
+    TEST_ASSERT_FALSE(parse_hex_wei_to_eth("123", e));
+    TEST_ASSERT_FALSE(parse_hex_wei_to_eth("0xzz", e));
+}
+
+static void test_eth_rpc() {
+    double e = 0;
+    TEST_ASSERT_TRUE(parse_eth_rpc_balance(R"({"jsonrpc":"2.0","id":1,"result":"0x75f610f70ed200000"})", e));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 136.0, e);
+    TEST_ASSERT_FALSE(parse_eth_rpc_balance(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32602}})", e));
+}
+
+static void test_esplora() {
+    double b = 0;
+    const char *j = R"({"address":"bc1q","chain_stats":{"funded_txo_count":3,"funded_txo_sum":150000000,"spent_txo_count":1,"spent_txo_sum":65000000,"tx_count":4},"mempool_stats":{"funded_txo_count":0,"funded_txo_sum":1000,"spent_txo_count":0,"spent_txo_sum":0,"tx_count":0}})";
+    TEST_ASSERT_TRUE(parse_esplora_balance(j, b));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-12, 0.85001, b);
+    TEST_ASSERT_FALSE(parse_esplora_balance("Invalid Bitcoin address", b));
+}
+
+static void test_solana() {
+    double s = 0;
+    TEST_ASSERT_TRUE(parse_solana_balance(R"({"jsonrpc":"2.0","result":{"context":{"slot":1},"value":120500000000},"id":1})", s));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 120.5, s);
+    TEST_ASSERT_FALSE(parse_solana_balance(R"({"jsonrpc":"2.0","error":{"code":-32602,"message":"Invalid param"},"id":1})", s));
+}
+
+static void test_klines() {
+    const char *j = R"([[1700000000000,"46000.1","46500","45900","46018.56","12.3",1700007199999,"1","2","3","4","0"],)"
+                    R"([1700007200000,"46018.56","47000","46000","46694.17","10",1700014399999,"1","2","3","4","0"]])";
+    float c[4];
+    TEST_ASSERT_EQUAL(2, parse_kline_closes(j, c, 4));
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 46018.56f, c[0]);
+    TEST_ASSERT_FLOAT_WITHIN(0.01f, 46694.17f, c[1]);
+    TEST_ASSERT_EQUAL(1, parse_kline_closes(j, c, 1));
+    TEST_ASSERT_EQUAL(0, parse_kline_closes("[]", c, 4));
+}
+
+static void test_tickers() {
+    const char *j = R"([{"symbol":"BTCUSDT","priceChangePercent":"-1.162","lastPrice":"46694.17","highPrice":"47554","lowPrice":"45649"},)"
+                    R"({"symbol":"SOLUSDT","priceChangePercent":"-3.678","lastPrice":"56.56","highPrice":"60","lowPrice":"55"}])";
+    Ticker t[ASSET_COUNT];
+    TEST_ASSERT_TRUE(parse_tickers(j, t));
+    TEST_ASSERT_TRUE(t[BTC].ok);
+    TEST_ASSERT_FALSE(t[ETH].ok);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-6, 56.56, t[SOL].price);
+    TEST_ASSERT_DOUBLE_WITHIN(1e-6, -1.162, t[BTC].change_pct);
+}
+
+static void test_addresses() {
+    TEST_ASSERT_TRUE(is_valid_btc_address("bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh"));
+    TEST_ASSERT_TRUE(is_valid_btc_address("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa"));
+    TEST_ASSERT_TRUE(is_valid_btc_address("3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"));
+    TEST_ASSERT_FALSE(is_valid_btc_address("bc1qXY2"));
+    TEST_ASSERT_FALSE(is_valid_btc_address("0x0000000000000000000000000000000000000000"));
+    TEST_ASSERT_TRUE(is_valid_eth_address("0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe"));
+    TEST_ASSERT_FALSE(is_valid_eth_address("0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BA"));
+    TEST_ASSERT_TRUE(is_valid_sol_address("9WzDXwBbmkg8ZTbNMqUxvQRAyrZzDsGYdLVL9zYtAWWM"));
+    TEST_ASSERT_FALSE(is_valid_sol_address("0OIl0OIl0OIl0OIl0OIl0OIl0OIl0OIl0OIl"));
+}
+
+static void test_format() {
+    char b[40];
+    fmt_usd(58745.123, 2, b, sizeof b); TEST_ASSERT_EQUAL_STRING("$58,745.12", b);
+    fmt_usd(39690.04, 0, b, sizeof b);  TEST_ASSERT_EQUAL_STRING("$39,690", b);
+    fmt_usd(999.999, 2, b, sizeof b);   TEST_ASSERT_EQUAL_STRING("$1,000.00", b);
+    fmt_usd(0.5, 2, b, sizeof b);       TEST_ASSERT_EQUAL_STRING("$0.50", b);
+    fmt_usd(1234567.0, 0, b, sizeof b); TEST_ASSERT_EQUAL_STRING("$1,234,567", b);
+    fmt_amount(0.85, b, sizeof b);      TEST_ASSERT_EQUAL_STRING("0.85", b);
+    fmt_amount(120, b, sizeof b);       TEST_ASSERT_EQUAL_STRING("120", b);
+    fmt_amount(0.00012345, b, sizeof b);TEST_ASSERT_EQUAL_STRING("0.00012345", b);
+    fmt_amount(1234.5, b, sizeof b);    TEST_ASSERT_EQUAL_STRING("1,234.5", b);
+    fmt_pct(-1.454, b, sizeof b);       TEST_ASSERT_EQUAL_STRING("-1.45%", b);
+    fmt_pct(2, b, sizeof b);            TEST_ASSERT_EQUAL_STRING("+2.00%", b);
+    shorten_address("bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh", b, sizeof b);
+    TEST_ASSERT_EQUAL_STRING("bc1qxy...0wlh", b);
+}
+
+int main(int, char **) {
+    UNITY_BEGIN();
+    RUN_TEST(test_wei);
+    RUN_TEST(test_eth_rpc);
+    RUN_TEST(test_esplora);
+    RUN_TEST(test_solana);
+    RUN_TEST(test_klines);
+    RUN_TEST(test_tickers);
+    RUN_TEST(test_addresses);
+    RUN_TEST(test_format);
+    return UNITY_END();
+}

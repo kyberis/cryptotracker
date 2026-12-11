@@ -1,0 +1,44 @@
+#pragma once
+// Snapshot of everything the UI shows. Written by the network task under a
+// mutex, copied by the UI loop when `version` changes.
+#include <stdint.h>
+#include "config_model.h"
+#include "parse.h"
+
+#define CW_CHART_MAX 96
+
+enum ChartRange : uint8_t { RANGE_24H = 0, RANGE_7D = 1, RANGE_30D = 2, RANGE_COUNT = 3 };
+
+struct WalletState {
+    double balance;       // in coin units
+    bool ok;              // last fetch succeeded
+    bool ever_ok;         // has a value (fetched now or restored from flash)
+    char err[40];
+};
+
+struct AssetState {
+    WalletState wallets[CW_MAX_WALLETS];
+    double balance;       // sum of wallets that have a value
+    double price, change_pct, high24, low24;
+    bool price_ok;
+    float chart[RANGE_COUNT][CW_CHART_MAX];
+    uint8_t chart_n[RANGE_COUNT];
+};
+
+enum NetPhase : uint8_t { NET_NO_CONFIG, NET_CONNECTING, NET_ONLINE, NET_OFFLINE };
+
+struct PortfolioState {
+    AssetState assets[cw::ASSET_COUNT];
+    NetPhase phase;
+    char ip[16];
+    int8_t rssi;
+    uint32_t balances_at_ms;   // millis() of last balance round (0 = never)
+    uint32_t prices_at_ms;
+    uint32_t next_balances_ms; // millis() when the next balance round is due
+    bool fetching;
+    uint32_t version;
+};
+
+double portfolio_total(const PortfolioState &s);
+double portfolio_total_prev24(const PortfolioState &s);  // value 24h ago at current balances
+double asset_value(const PortfolioState &s, cw::Asset a);

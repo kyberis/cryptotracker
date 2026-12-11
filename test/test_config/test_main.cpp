@@ -1,0 +1,71 @@
+#include <unity.h>
+#include <string.h>
+#include "../../src/config_model.h"
+
+void setUp() {}
+void tearDown() {}
+
+static void test_defaults() {
+    CwConfig c; config_defaults(c);
+    TEST_ASSERT_EQUAL(5, c.balance_interval_min);
+    TEST_ASSERT_FALSE(config_has_wifi(c));
+    TEST_ASSERT_EQUAL(0, config_total_wallets(c));
+    TEST_ASSERT_TRUE(c.tls_verify);
+}
+
+static void test_apply_roundtrip() {
+    CwConfig c; config_defaults(c);
+    JsonDocument in;
+    deserializeJson(in, R"({"wifi":{"ssid":"casa","password":"secreto"},
+      "wallets":{"btc":[{"address":"bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh","label":"Ledger"}],
+                 "eth":["0xde0B295669a9FD93d5F28D9Ec85E40f4cb697BAe"],
+                 "sol":[]},
+      "balance_interval_min":10,"endpoints":{"eth":"https://cloudflare-eth.com/"}})");
+    char err[64] = "";
+    TEST_ASSERT_TRUE_MESSAGE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err), err);
+    TEST_ASSERT_EQUAL_STRING("casa", c.wifi_ssid);
+    TEST_ASSERT_EQUAL(1, c.wallet_count[cw::BTC]);
+    TEST_ASSERT_EQUAL_STRING("Ledger", c.wallets[cw::BTC][0].label);
+    TEST_ASSERT_EQUAL(1, c.wallet_count[cw::ETH]);
+    TEST_ASSERT_EQUAL(0, c.wallet_count[cw::SOL]);
+    TEST_ASSERT_EQUAL(10, c.balance_interval_min);
+    TEST_ASSERT_EQUAL_STRING("https://cloudflare-eth.com", c.eth_rpc);
+
+    JsonDocument out;
+    config_to_json(c, out.to<JsonObject>(), false);
+    TEST_ASSERT_TRUE(out["wifi"]["password"].isNull());
+    TEST_ASSERT_TRUE(out["wifi"]["has_password"].as<bool>());
+    TEST_ASSERT_EQUAL_STRING("Ledger", out["wallets"]["btc"][0]["label"]);
+
+    // partial update keeps the password and other wallets
+    JsonDocument in2;
+    deserializeJson(in2, R"({"wifi":{"ssid":"oficina"}})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in2.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL_STRING("secreto", c.wifi_pass);
+    TEST_ASSERT_EQUAL(1, c.wallet_count[cw::ETH]);
+}
+
+static void test_invalid_is_atomic() {
+    CwConfig c; config_defaults(c);
+    JsonDocument in;
+    deserializeJson(in, R"({"wifi":{"ssid":"x"},"wallets":{"eth":["0x123"]}})");
+    char err[64] = "";
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_NOT_NULL(strstr(err, "ETH"));
+    TEST_ASSERT_EQUAL_STRING("", c.wifi_ssid);  // untouched
+
+    JsonDocument in2;
+    deserializeJson(in2, R"({"balance_interval_min":0})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in2.as<JsonVariantConst>(), err, sizeof err));
+    JsonDocument in3;
+    deserializeJson(in3, R"({"endpoints":{"sol":"http://insecure"}})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in3.as<JsonVariantConst>(), err, sizeof err));
+}
+
+int main(int, char **) {
+    UNITY_BEGIN();
+    RUN_TEST(test_defaults);
+    RUN_TEST(test_apply_roundtrip);
+    RUN_TEST(test_invalid_is_atomic);
+    return UNITY_END();
+}

@@ -1,0 +1,42 @@
+#pragma once
+// Device configuration and its JSON wire format (shared with the configurator
+// app over USB serial). Pure code: no Arduino deps, unit-tested on the host.
+#include <ArduinoJson.h>
+#include <stdint.h>
+#include "parse.h"
+
+#define CW_MAX_WALLETS 4   // per asset
+#define CW_ADDR_LEN 96
+#define CW_LABEL_LEN 24
+#define CW_URL_LEN 112
+
+struct CwWallet {
+    char address[CW_ADDR_LEN];
+    char label[CW_LABEL_LEN];
+};
+
+struct CwConfig {
+    char wifi_ssid[33];
+    char wifi_pass[65];
+    CwWallet wallets[cw::ASSET_COUNT][CW_MAX_WALLETS];
+    uint8_t wallet_count[cw::ASSET_COUNT];
+    uint16_t balance_interval_min;  // how often on-chain balances are re-read (default 5)
+    uint8_t brightness;             // 8..255
+    uint8_t rotation;               // 0..3 (LilyGo rotation index)
+    char tz[48];                    // POSIX TZ string for the clock
+    bool tls_verify;                // verify HTTPS certificates (default on)
+    char btc_api[CW_URL_LEN];       // esplora-compatible base URL
+    char eth_rpc[CW_URL_LEN];       // Ethereum JSON-RPC URL
+    char sol_rpc[CW_URL_LEN];       // Solana JSON-RPC URL
+};
+
+void config_defaults(CwConfig &c);
+bool config_has_wifi(const CwConfig &c);
+int config_total_wallets(const CwConfig &c);
+
+// Apply a (partial) JSON update. Only keys present are changed. On any
+// validation error nothing is modified and `err` explains the first problem.
+bool config_apply_json(CwConfig &c, JsonVariantConst in, char *err, size_t err_len);
+
+// Serialize. The Wi-Fi password is never echoed unless include_secrets.
+void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets);
