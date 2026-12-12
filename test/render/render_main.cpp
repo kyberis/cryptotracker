@@ -97,7 +97,7 @@ int main(int argc, char **argv) {
         ui_render(st, cfg);
     } else if (!strcmp(sc, "alert")) {
         ui_render(st, cfg);
-        ui_show_drop_alert(cw::SOL, -7.42, 8000);
+        ui_show_drop_alert(cw::SOL, -7.42, 6, 8000);
     } else if (!strcmp(sc, "setup")) {
         CwConfig empty; config_defaults(empty);
         PortfolioState e; memset(&e, 0, sizeof e); e.phase = NET_NO_CONFIG;

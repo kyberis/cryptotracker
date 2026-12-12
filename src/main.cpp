@@ -8,6 +8,7 @@
 #include <esp_sleep.h>
 
 #include "net.h"
+#include "price_signal.h"
 #include "serial_cmd.h"
 #include "storage.h"
 #include "ui.h"
@@ -34,7 +35,10 @@ static int battery_percent(float v) {
 
 static bool needs_setup() { return !config_has_wifi(g_cfg) || config_total_wallets(g_cfg) == 0; }
 
+static int8_t g_alert_level[cw::ASSET_COUNT];
+
 static void on_config_saved(bool reboot) {
+    memset(g_alert_level, 0, sizeof g_alert_level);  // new threshold/window: evaluate from scratch
     g_cfg_changed = true;
     g_reboot = reboot;
 }
@@ -91,7 +95,7 @@ static void on_test_alert() {
     }
     double pct = -(double)(g_cfg.alert_drop_pct ? g_cfg.alert_drop_pct : 5) - 0.4;
     CW_LOG("[ALERT] test %s %.1f%%\n", cw::asset_symbol((cw::Asset)pick), pct);
-    ui_show_drop_alert((cw::Asset)pick, pct, 8000);
+    ui_show_drop_alert((cw::Asset)pick, pct, g_cfg.alert_window_h, 8000);
 }
 
 // The serial command handler and LVGL both run here; 8 KB (default) overflowed on "set".
@@ -147,10 +151,9 @@ static bool splash_done() {
     return false;
 }
 
-// Price-drop alert. Fires when a held coin's 24h change reaches -N%, -2N%, -3N%...
-// (one alert per level), re-arms once it recovers above -(N-1)%. Only on fresh
-// network prices: values restored from flash at boot never trigger it.
-static int8_t g_alert_level[cw::ASSET_COUNT];
+// Price-drop alert. Fires when a held coin falls N%, 2N%, 3N%... below its high over the
+// last alert_window_h hours (one alert per level), re-arms once it is back above -(N-1)%.
+// Only on fresh network prices: values restored from flash at boot never trigger it.
 static uint32_t g_alert_prices_at = 0;
 static void check_drop_alerts() {
     if (!g_cfg.alert_drop_pct || !g_state.prices_at_ms || g_state.prices_at_ms == g_alert_prices_at) return;
@@ -158,19 +161,19 @@ static void check_drop_alerts() {
     const double step = g_cfg.alert_drop_pct;
     int worst = -1;
     int8_t worst_lvl = 0;
+    double worst_drop = 0;
     for (int a = 0; a < cw::ASSET_COUNT; ++a) {
         const AssetState &as = g_state.assets[a];
-        if (!as.price_ok || g_cfg.wallet_count[a] == 0) continue;
-        if (as.change_pct > -(step - 1)) { g_alert_level[a] = 0; continue; }  // recovered: re-arm
-        int8_t lvl = (int8_t)(-as.change_pct / step);                         // 1 = -N%, 2 = -2N%...
-        if (lvl > g_alert_level[a]) {
-            g_alert_level[a] = lvl;
-            if (lvl > worst_lvl) { worst_lvl = lvl; worst = a; }
-        }
+        if (!as.price_ok || !as.peak_ok || g_cfg.wallet_count[a] == 0) continue;
+        double d = cw::drop_from_peak_pct(as.peak_win, as.price);
+        int8_t lvl = cw::next_alert_level(g_alert_level[a], d, step);
+        if (lvl > g_alert_level[a] && lvl > worst_lvl) { worst_lvl = lvl; worst = a; worst_drop = d; }
+        g_alert_level[a] = lvl;
     }
     if (worst >= 0) {
-        CW_LOG("[ALERT] %s %.2f%% 24h\n", cw::asset_symbol((cw::Asset)worst), g_state.assets[worst].change_pct);
-        ui_show_drop_alert((cw::Asset)worst, g_state.assets[worst].change_pct, 8000);
+        CW_LOG("[ALERT] %s %.2f%% vs %uh high\n", cw::asset_symbol((cw::Asset)worst), worst_drop,
+               (unsigned)g_cfg.alert_window_h);
+        ui_show_drop_alert((cw::Asset)worst, worst_drop, g_cfg.alert_window_h, 8000);
     }
 }
 

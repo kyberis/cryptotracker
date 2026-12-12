@@ -1017,14 +1017,14 @@ void ui_set_battery(int pct, bool charging, bool on_battery) {
 
 void ui_set_refresh_cb(void (*cb)()) { s_refresh_cb = cb; }
 
-void ui_show_drop_alert(Asset a, double change_pct, uint32_t ms) {
+void ui_show_drop_alert(Asset a, double drop_pct, uint8_t window_h, uint32_t ms) {
     char b[48];
     lv_label_set_text(s_alert_coin, asset_name(a));
-    snprintf(b, sizeof b, "%.1f%%", change_pct);
+    snprintf(b, sizeof b, "%.1f%%", drop_pct);
     lv_label_set_text(s_alert_pct, b);
     char p[24];
     money(s_st.assets[a].price, 2, p, sizeof p);
-    snprintf(b, sizeof b, "%s  -  en 24 h", p);
+    snprintf(b, sizeof b, "%s  -  en %u h", p, (unsigned)window_h);
     lv_label_set_text(s_alert_price, b);
     lv_obj_clear_flag(s_alert, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(s_alert);

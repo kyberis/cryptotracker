@@ -20,8 +20,9 @@ void ui_set_refresh_cb(void (*cb)());
 void ui_show_setup(bool show, const char *device_id);
 // Boot splash (logo + spinner). Shown by ui_init(); hide it once there is something to show.
 void ui_show_splash(bool show);
-// Full-screen pulsing red alert for a price drop (tap to dismiss; hides after `ms`).
-void ui_show_drop_alert(cw::Asset a, double change_pct, uint32_t ms);
+// Full-screen pulsing red alert for a price drop of `drop_pct` below the high of the last
+// `window_h` hours (tap to dismiss; hides after `ms`).
+void ui_show_drop_alert(cw::Asset a, double drop_pct, uint8_t window_h, uint32_t ms);
 void ui_toast(const char *msg);
 // Programmatic navigation (used by the screenshot harness).
 void ui_goto_page(int page);
