@@ -35,6 +35,12 @@ static void reply(JsonDocument &doc) {
 
 static bool locked() { return s_h.is_locked && s_h.is_locked(); }
 
+static bool key_seen_recently() {
+    int8_t rssi;
+    uint32_t age;
+    return ble_key_last(rssi, age) && age < 10000;
+}
+
 static void fill_lock(JsonObject o) {
     o["lock"] = !s_h.cfg->lock_enabled ? "off" : locked() ? "locked" : "unlocked";
     o["key_rssi"] = s_h.key_rssi ? s_h.key_rssi() : 0;
@@ -135,6 +141,9 @@ static void handle(const char *line) {
         } else if (next.lock_enabled && !ble_key_paired()) {
             res["ok"] = false;
             res["error"] = "pair your iPhone first";
+        } else if (next.lock_enabled && !s_h.cfg->lock_enabled && !key_seen_recently()) {
+            res["ok"] = false;  // turning it on with the phone out of range would lock right away
+            res["error"] = "bring your iPhone near the device first";
         } else if (!storage_save(next)) {
             res["ok"] = false;
             res["error"] = "could not write flash";

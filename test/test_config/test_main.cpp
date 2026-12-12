@@ -220,7 +220,7 @@ static void test_lock_settings() {
     TEST_ASSERT_TRUE(out["lock_enabled"].as<bool>());
     TEST_ASSERT_EQUAL(-75, out["lock_rssi"].as<int>());
     TEST_ASSERT_FALSE(out["lock_show_prices"].as<bool>());
-    const char *bad[] = {R"({"lock_rssi":-39})", R"({"lock_rssi":-101})", R"({"lock_rssi":"x"})",
+    const char *bad[] = {R"({"lock_rssi":-59})", R"({"lock_rssi":-101})", R"({"lock_rssi":"x"})",
                          R"({"lock_enabled":1})", R"({"lock_show_prices":"yes"})"};
     for (const char *b : bad) {
         deserializeJson(in, b);

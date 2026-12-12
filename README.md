@@ -262,7 +262,7 @@ Config JSON (`config_to_json` / `config_apply_json`, struct `CwConfig` in `src/c
 | `flash_enabled` | bool (default true) |
 | `flash_red_pct` | 0.1–10 (default 0.5) |
 | `lock_enabled` | bool (default false; refused until an iPhone is paired) |
-| `lock_rssi` | −100…−40 dBm (default −85 ≈ 10 m) |
+| `lock_rssi` | −100…−60 dBm (default −85 ≈ 10 m) |
 | `lock_show_prices` | bool (default true) |
 | `tz` | POSIX TZ string |
 | `tls_verify` | bool |

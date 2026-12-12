@@ -166,7 +166,7 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
     }
     if (!in["lock_rssi"].isNull()) {
         int r = in["lock_rssi"].is<int>() ? in["lock_rssi"].as<int>() : 0;
-        if (r < -100 || r > -40) { snprintf(err, err_len, "lock_rssi must be -100..-40"); return false; }
+        if (r < -100 || r > -60) { snprintf(err, err_len, "lock_rssi must be -100..-60"); return false; }
         c.lock_rssi = (int8_t)r;
     }
     if (!in["lock_enabled"].isNull()) c.lock_enabled = in["lock_enabled"];

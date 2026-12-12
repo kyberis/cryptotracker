@@ -122,6 +122,8 @@ bool ble_key_enroll_start(uint32_t ms) {
     adv->setScanResponse(true);
     adv->start();
     s_got_irk = false;
+    s_auth_done = false;
+    s_last_ms = 0;  // don't report the previous phone's signal
     s_enroll_until = millis() + ms;
     s_enroll = ENROLL_WAITING;
     CW_LOG("[KEY] enrollment open for %lu s\n", (unsigned long)(ms / 1000));
@@ -167,11 +169,14 @@ void ble_key_poll() {
             uint8_t rpa[6], be[16];
             to_display(s_ota_le, rpa, 6);
             to_display(val.irk, be, 16);
+            // Only a key that resolves that address is kept: a wrong one would lock for good.
+            bool ok = true;
             if (cw::rpa_matches(be, rpa)) memcpy(s_new_irk, be, 16);
             else if (cw::rpa_matches(val.irk, rpa)) memcpy(s_new_irk, val.irk, 16);
-            else memcpy(s_new_irk, be, 16);
-            CW_LOG("[KEY] IRK received (%s)\n", cw::rpa_matches(s_new_irk, rpa) ? "verified" : "unverified");
-            s_got_irk = true;
+            else ok = false;
+            CW_LOG("[KEY] IRK %s\n", ok ? "received (verified)" : "does not match the phone, discarded");
+            if (ok) s_got_irk = true;
+            else { enroll_end(ENROLL_FAILED); return; }
         }
     }
     if (s_got_irk) {
@@ -197,7 +202,7 @@ void ble_key_forget() {
     memset(s_irk, 0, sizeof s_irk);
     s_last_ms = 0;
     s_enroll = ENROLL_IDLE;
-    xQueueReset(s_q);
+    if (s_q) xQueueReset(s_q);
     CW_LOG("[KEY] forgotten\n");
 }
 

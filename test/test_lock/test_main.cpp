@@ -104,6 +104,27 @@ static void test_sighting_after_now() {
     TEST_ASSERT_FALSE(l.update(3000, USB));
 }
 
+static void test_relock_forgets_average() {
+    // Desk-strength average before leaving must not help a faint far-away pair unlock.
+    ProximityLock l;
+    l.reset(0);
+    l.sighting(1000, -40);
+    l.sighting(2000, -40);
+    TEST_ASSERT_FALSE(l.update(2000, USB));
+    TEST_ASSERT_TRUE(l.update(32000, USB));
+    l.sighting(40000, -92);
+    l.sighting(41000, -92);
+    TEST_ASSERT_TRUE(l.update(41000, USB));
+}
+
+static void test_gap_restarts_average() {
+    // A faint sighting after a long silence must not extend the unlock.
+    ProximityLock l;
+    unlock_at(l, 0);
+    l.sighting(20000, -95);
+    TEST_ASSERT_TRUE(l.update(32000, USB));
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_params);
@@ -116,5 +137,7 @@ int main(int, char **) {
     RUN_TEST(test_battery_slower);
     RUN_TEST(test_weak_trend_locks);
     RUN_TEST(test_sighting_after_now);
+    RUN_TEST(test_relock_forgets_average);
+    RUN_TEST(test_gap_restarts_average);
     return UNITY_END();
 }

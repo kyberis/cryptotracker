@@ -12,7 +12,10 @@ void ProximityLock::reset(uint32_t now_ms) {
 }
 
 void ProximityLock::sighting(uint32_t now_ms, int8_t rssi) {
-    avg_ = seen_ ? avg_ + 0.3f * ((float)rssi - avg_) : (float)rssi;
+    if (restart_avg_ || now_ms - last_sight_ > 10000) avg_ = (float)rssi;
+    else avg_ += 0.3f * ((float)rssi - avg_);
+    restart_avg_ = false;
+    last_sight_ = now_ms;
     seen_ = true;
     if (pending_n_ == sizeof pending_ms_ / sizeof pending_ms_[0]) {  // keep the newest
         for (uint8_t i = 1; i < pending_n_; ++i) { pending_ms_[i - 1] = pending_ms_[i]; pending_avg_[i - 1] = pending_avg_[i]; }
@@ -44,7 +47,8 @@ bool ProximityLock::update(uint32_t now_ms, const LockParams &p) {
         }
     } else if (!has_good_ || now_ms - last_good_ >= p.lock_after_ms) {
         locked_ = true;
-        strong_n_ = 0;  // unlocking again needs two fresh strong sightings
+        strong_n_ = 0;
+        restart_avg_ = true;  // unlocking again needs two fresh strong sightings
     }
     return locked_;
 }

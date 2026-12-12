@@ -50,7 +50,8 @@ static void on_refresh() { net_request_refresh(); }
 // Proximity lock: engaged when enabled and the paired iPhone is away.
 static cw::ProximityLock g_lock;
 static bool g_on_battery = false;
-static bool is_locked() { return g_cfg.lock_enabled && g_lock.locked(); }
+// A paired key is required too: without one the lock could never open.
+static bool is_locked() { return g_cfg.lock_enabled && ble_key_paired() && g_lock.locked(); }
 static int8_t key_rssi() { return g_lock.avg_rssi(); }
 
 // ── power off (deep sleep) ──────────────────────────────────────────────────
@@ -228,6 +229,7 @@ void loop() {
     {
         static int8_t shown = -1;  // -1 unknown, else locked | show_prices << 1
         int8_t want = (int8_t)(is_locked() | (g_cfg.lock_show_prices << 1));
+        net_set_private(want & 1);
         if (want != shown) {
             if (shown >= 0 && (want & 1) != (shown & 1)) CW_LOG("[LOCK] %s\n", want & 1 ? "locked" : "unlocked");
             shown = want;
