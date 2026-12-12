@@ -1,0 +1,52 @@
+#include <unity.h>
+#include "../../src/price_signal.h"
+
+using namespace cw;
+
+void setUp() {}
+void tearDown() {}
+
+static void test_classify() {
+    TEST_ASSERT_EQUAL(MOVE_NONE, classify_move(0, 100, 0.5));      // first round after boot
+    TEST_ASSERT_EQUAL(MOVE_NONE, classify_move(100, 0, 0.5));
+    TEST_ASSERT_EQUAL(MOVE_NONE, classify_move(100, 100, 0.5));
+    TEST_ASSERT_EQUAL(MOVE_UP, classify_move(100, 100.01, 0.5));
+    TEST_ASSERT_EQUAL(MOVE_DOWN, classify_move(100, 99.6, 0.5));
+    TEST_ASSERT_EQUAL(MOVE_BIG_DOWN, classify_move(100, 99.5, 0.5));  // exactly at threshold
+    TEST_ASSERT_EQUAL(MOVE_BIG_DOWN, classify_move(100, 97, 0.5));
+}
+
+static void test_drop_from_peak() {
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, -5.0, drop_from_peak_pct(100, 95));
+    TEST_ASSERT_EQUAL_DOUBLE(0.0, drop_from_peak_pct(0, 95));     // no reference: no alert
+    TEST_ASSERT_EQUAL_DOUBLE(0.0, drop_from_peak_pct(100, 0));
+    TEST_ASSERT_EQUAL_DOUBLE(0.0, drop_from_peak_pct(100, 101));  // above peak: clamp
+}
+
+static void test_alert_level() {
+    TEST_ASSERT_EQUAL(0, next_alert_level(0, -3.9, 5));
+    TEST_ASSERT_EQUAL(1, next_alert_level(0, -5.0, 5));
+    TEST_ASSERT_EQUAL(1, next_alert_level(1, -5.3, 5));   // same level: caller must not refire
+    TEST_ASSERT_EQUAL(2, next_alert_level(1, -10.2, 5));
+    TEST_ASSERT_EQUAL(2, next_alert_level(2, -4.5, 5));   // still below -(N-1)%: stays
+    TEST_ASSERT_EQUAL(0, next_alert_level(2, -3.9, 5));   // recovered: re-arm
+}
+
+static void test_window_size() {
+    char b[8];
+    fmt_window_size(6, b, sizeof b);
+    TEST_ASSERT_EQUAL_STRING("6h", b);
+    fmt_window_size(1, b, sizeof b);
+    TEST_ASSERT_EQUAL_STRING("1h", b);
+    fmt_window_size(24, b, sizeof b);
+    TEST_ASSERT_EQUAL_STRING("1d", b);
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_classify);
+    RUN_TEST(test_drop_from_peak);
+    RUN_TEST(test_alert_level);
+    RUN_TEST(test_window_size);
+    return UNITY_END();
+}
