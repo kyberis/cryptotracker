@@ -28,7 +28,8 @@ static lv_coord_t W, H;
 static PortfolioState s_st;
 static CwConfig s_cfg;
 static bool s_have_state = false;
-static ChartRange s_dash_range = RANGE_7D, s_det_range = RANGE_7D;
+static ChartRange s_dash_range = RANGE_24H, s_det_range = RANGE_24H;  // default 24H; the last choice is restored
+static void (*s_range_cb)(uint8_t dash, uint8_t detail);
 static Asset s_det_asset = BTC;
 
 // ── widgets ─────────────────────────────────────────────────────────────────
@@ -97,6 +98,12 @@ static void money(double usd, int decimals, char *b, size_t n, bool with_prefix 
     if (decimals < 0) decimals = fabs(v) < 100 ? 2 : 0;
     if (fabs(v) >= 100000) decimals = 0;  // cents are noise at this size (ARS/COP) and cost width
     fmt_money(v, decimals, with_prefix ? fiat_prefix(f) : "", b, n);
+}
+
+void ui_set_ranges(uint8_t dash, uint8_t detail, void (*on_change)(uint8_t dash, uint8_t detail)) {
+    if (dash < RANGE_COUNT) s_dash_range = (ChartRange)dash;
+    if (detail < RANGE_COUNT) s_det_range = (ChartRange)detail;
+    s_range_cb = on_change;
 }
 
 void ui_set_font_size(uint8_t level) {
@@ -384,11 +391,11 @@ static void render_detail();
 
 static void on_dash_range(lv_event_t *e) {
     uint16_t id = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
-    if (id < RANGE_COUNT) { s_dash_range = (ChartRange)id; render_dashboard(); }
+    if (id < RANGE_COUNT) { s_dash_range = (ChartRange)id; render_dashboard(); if (s_range_cb) s_range_cb(s_dash_range, s_det_range); }
 }
 static void on_det_range(lv_event_t *e) {
     uint16_t id = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
-    if (id < RANGE_COUNT) { s_det_range = (ChartRange)id; render_detail(); }
+    if (id < RANGE_COUNT) { s_det_range = (ChartRange)id; render_detail(); if (s_range_cb) s_range_cb(s_dash_range, s_det_range); }
 }
 static void on_det_asset(lv_event_t *e) {
     uint16_t id = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));

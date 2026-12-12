@@ -10,6 +10,9 @@ typedef uint32_t (*ui_clock_fn)();   // returns millis()
 
 // Font size level 0..2 (small/normal/large); call before ui_init().
 void ui_set_font_size(uint8_t level);
+// Chart ranges (ChartRange) to start with, and a callback when the user picks another one;
+// call before ui_init(). Defaults: 24H on both the dashboard and the detail view.
+void ui_set_ranges(uint8_t dash, uint8_t detail, void (*on_change)(uint8_t dash, uint8_t detail));
 void ui_init(ui_clock_fn now_ms);
 // Re-render everything from a fresh snapshot (call when version changes).
 void ui_render(const PortfolioState &s, const CwConfig &cfg);

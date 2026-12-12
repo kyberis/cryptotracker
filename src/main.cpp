@@ -137,6 +137,9 @@ void setup() {
 
     serial_cmd_init({&g_cfg, on_config_saved, on_refresh, on_test_alert, on_power_off, is_locked, key_rssi});
     ui_set_font_size(g_cfg.font_size);
+    uint8_t range_dash, range_det;
+    storage_load_ranges(range_dash, range_det);
+    ui_set_ranges(range_dash, range_det, storage_save_ranges);
     ui_init(clock_ms);
     ui_set_refresh_cb(on_refresh);
     net_set_on_battery(!amoled.isVbusIn());
