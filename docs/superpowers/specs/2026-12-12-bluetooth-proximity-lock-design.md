@@ -12,9 +12,10 @@ the desk, must not see how much they hold.
 
 ## Goals
 
-- Pair one key from the web configurator: a BLE keychain tag, or the owner's phone.
+- The key is the owner's **iPhone** (answered: "iphone"). Pairing ("enrollment") is started
+  from the web configurator and completed in the iPhone's Bluetooth settings.
 - Lock the screen when the key is not seen, or its signal is below the configured
-  threshold, for ~15 s in a row (debounce, so a single weak reading doesn't lock).
+  threshold, for ~30 s in a row (debounce, so a single weak reading doesn't lock).
 - Unlock by itself when the key is back in range with good signal (also debounced, shorter).
 - While locked: amounts, balances, wallet values, allocation and addresses are hidden;
   a "Bloqueado" screen with a padlock is shown. Market prices/charts optionally visible.
@@ -71,6 +72,21 @@ the desk, must not see how much they hold.
 
 ## Decided
 
+- **Key = iPhone, identified by its IRK (approach 1, phone branch).** Enrollment, as done by
+  the open-source ESPresense project: for ~2 min the device advertises as a BLE HID
+  keyboard named "Crypto Leaf" so it appears in iOS Settings → Bluetooth; the owner taps it
+  and accepts pairing; during bonding iOS hands over its identity resolving key (IRK); the
+  device stores the IRK, stops advertising and drops the connection. The owner can then
+  "Forget this device" on the iPhone (the IRK stays valid: it identifies the phone, not the
+  bond), which avoids iOS treating it as a hardware keyboard. From then on the device scans
+  passively and resolves the iPhone's rotating addresses with the IRK.
+- Known iPhone limitation: a locked iPhone in a pocket advertises less often, so gaps of
+  several seconds or more are normal. Lock debounce is therefore ~30 s on USB too (not 15 s),
+  tuned on the hardware spike. If the spike shows gaps long enough to cause false locks with
+  a reasonable debounce, report it before building the rest.
+- Tag keys are out of scope for this iteration (no tag owned); the matcher keeps a "fixed
+  address" path only if it costs nothing.
+
 - One key at a time. Settings stored in `CwConfig` (JSON over serial like the rest):
   `lock_enabled` (bool, default false — nothing changes for existing users),
   `lock_rssi` (dBm threshold; presets near ≈ −60, ~5 m ≈ −75, ~10 m ≈ −85; default ~10 m),
@@ -78,7 +94,7 @@ the desk, must not see how much they hold.
   for a phone its IRK — the IRK is a secret: write-only over serial like the WiFi password,
   never echoed by `get`).
 - Lock decision is a pure state machine (host-tested): input = timestamped RSSI sightings
-  (or none), output = locked/unlocked. Exponential/moving average of RSSI; lock after ~15 s
+  (or none), output = locked/unlocked. Exponential/moving average of RSSI; lock after ~30 s
   without a sighting above threshold; unlock after ~3 s of sightings above threshold + a
   few dB hysteresis. Starts locked at boot when enabled.
 - Locked UI (our call): one new full-screen locked view on top of everything, no swipe or
@@ -95,14 +111,13 @@ the desk, must not see how much they hold.
 - Lost key: `factory_reset` (already exists, wipes config incl. wallets) stays allowed when
   locked; holding BOOT for power-off stays allowed. No other bypass.
 - Configurator: a "Bluetooth lock" section: enable, distance select, "Calibrate: use the
-  current signal of my key", show-prices checkbox, "Pair a tag" (device scans ~10 s and
-  returns nearby devices with name/address/RSSI, owner picks one), "Pair my phone"
-  (device enters pairing mode ~60 s; configurator shows instructions), "Forget key",
+  current signal of my key", show-prices checkbox, "Pair my iPhone" (device enters
+  enrollment for ~2 min; configurator shows the iOS steps and confirms when the IRK arrived), "Forget key",
   and a live "key signal: −68 dBm (near)" readout in Device status.
 - `status` gains `lock` (`off`/`locked`/`unlocked`) and `key_rssi`.
 
 - Battery (our call): the scan keeps running on battery at a lower duty cycle; the lock
-  debounce is longer on battery (~30 s) to avoid false locks. The spike measures the
+  debounce is longer on battery (~60 s) to avoid false locks. The spike measures the
   current draw; if it is large, report it.
 
 ## Left to the builder
@@ -111,7 +126,7 @@ the desk, must not see how much they hold.
   resolution), scan window/interval, and how BLE and WiFi share the radio without hurting
   the 10 s price cadence.
 - Exact RSSI presets and averaging constants, within the behaviour above.
-- How the phone pairing advertisement is made visible on iOS/Android; if phone presence
-  turns out unreliable on the hardware, ship tag support and report the phone limitation
-  rather than faking it. The first task should be a hardware spike measuring both.
+- The first task is a hardware spike: enroll the owner's iPhone, then log how often it is
+  seen and at what RSSI (on the desk, in a pocket, screen locked, at ~5 and ~10 m), and the
+  extra current draw. Its numbers set the presets and debounce.
 - Exact serial command names for scan/pair/forget/calibrate.
