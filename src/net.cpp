@@ -514,14 +514,13 @@ static void net_task(void *) {
 
         if (force || first_round || now - last_prices >= price_every) {
             last_prices = millis();  // the period runs from round start, so a slow round doesn't stretch it
-            { Lock l; s_state.fetching = true; publish(); }
+            { Lock l; s_state.next_prices_ms = last_prices + price_every; publish(); }  // not `fetching`: too frequent
             round_prices(cfg);
             bool slow = force || first_round || last_prices - last_slow >= SLOW_EVERY_MS;
             if (slow) round_fx(cfg);
             { Lock l; save_prices(cfg.currency, cfg.currency2); }
             if (slow && !first_round) round_charts(cfg.tls_verify, true);  // first round fetches all charts below
             if (slow) last_slow = last_prices;
-            { Lock l; s_state.next_prices_ms = last_prices + price_every; publish(); }  // countdown right away
         }
         if (config_total_wallets(cfg) > 0 && (force || first_round || now - last_balances >= bal_every)) {
             { Lock l; s_state.fetching = true; publish(); }
