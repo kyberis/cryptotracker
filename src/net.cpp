@@ -516,11 +516,13 @@ static void net_task(void *) {
             { Lock l; save_prices(cfg.currency, cfg.currency2); }
             if (!first_round) round_charts(cfg.tls_verify, true);  // first round fetches all charts below
             last_prices = millis();
+            { Lock l; s_state.next_prices_ms = last_prices + PRICE_EVERY_MS; publish(); }  // countdown right away
         }
         if (config_total_wallets(cfg) > 0 && (force || first_round || now - last_balances >= bal_every)) {
             { Lock l; s_state.fetching = true; publish(); }
             round_balances(cfg);
             last_balances = millis();
+            { Lock l; s_state.next_balances_ms = last_balances + bal_every; publish(); }
         }
         if (first_round || now - last_charts >= CHART_EVERY_MS) {
             round_charts(cfg.tls_verify, false);

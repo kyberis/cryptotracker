@@ -1067,7 +1067,7 @@ void ui_tick() {
             snprintf(nx, sizeof nx, LV_SYMBOL_REFRESH "  Precio #f1f5f9 %s#", pc);
         }
         if (s_st.next_prices_ms && s_st.balances_at_ms && config_total_wallets(s_cfg) > 0) {
-            fmt_countdown(s_st.fetching ? 0 : (int32_t)(s_st.next_balances_ms - now), bc, sizeof bc);
+            fmt_countdown((int32_t)(s_st.next_balances_ms - now), bc, sizeof bc);  // not `fetching`: chart rounds set it too
             size_t l = strlen(nx);
             snprintf(nx + l, sizeof nx - l, "   Saldos #f1f5f9 %s#", bc);
         }

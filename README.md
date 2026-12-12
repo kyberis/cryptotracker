@@ -194,6 +194,8 @@ and *Factory reset*.
   the detail view: green if it rose, orange if it fell, red if it fell by the red-flash threshold or
   more since the previous update. No flash on the first update after boot.
 - The footer shows how long ago balances were read and when the next read happens.
+- Next to "Valor total", the dashboard counts down to the next price update (~60 s) and the
+  next balance read (`Precio 0:42   Saldos 2:52`).
 
 ## Serial protocol (for the configurator or scripts)
 
