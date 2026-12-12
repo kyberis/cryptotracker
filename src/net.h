@@ -9,3 +9,16 @@ void net_update_config(const CwConfig &cfg);   // after the configurator saved
 void net_request_refresh();                     // balances + prices now
 bool net_snapshot(PortfolioState &out, uint32_t known_version);  // true if newer
 void net_snapshot_force(PortfolioState &out);
+
+// Wi-Fi credential test (configurator "Probar conexión"). Runs on the net task,
+// does not save anything, and reconnects to the stored network afterwards.
+struct WifiTestResult {
+    int32_t id;          // request id to echo back
+    bool ok;             // associated and got an IP
+    bool internet;       // DNS lookup of a price API host worked
+    int8_t rssi;
+    char ip[16];
+    char reason[12];     // on failure: "no_ap", "auth", "timeout"
+};
+bool net_wifi_test_start(int32_t id, const char *ssid, const char *pass);  // false if one is running
+bool net_wifi_test_poll(WifiTestResult &out);                              // true once, when finished

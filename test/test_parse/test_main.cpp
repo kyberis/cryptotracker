@@ -27,6 +27,26 @@ static void test_eth_rpc() {
     TEST_ASSERT_FALSE(parse_eth_rpc_balance(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32602}})", e));
 }
 
+static void test_eth_batch() {
+    // Real-shaped reply (out of order, one revert/error, one empty "0x").
+    const char *js = R"([{"jsonrpc":"2.0","id":3,"result":"0x0000000000000000000000000000000000000000000000000de0b6b3a7640000"},
+      {"jsonrpc":"2.0","id":1,"result":"0x1bc16d674ec80000"},
+      {"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"execution reverted"}},
+      {"jsonrpc":"2.0","id":4,"result":"0x"},
+      {"jsonrpc":"2.0","id":9,"result":"0x1"}])";
+    double v[4]; bool ok[4];
+    TEST_ASSERT_TRUE(cw::parse_eth_batch(js, v, ok, 4));
+    TEST_ASSERT_TRUE(ok[0]); TEST_ASSERT_DOUBLE_WITHIN(1e-12, 2.0, v[0]);
+    TEST_ASSERT_FALSE(ok[1]);
+    TEST_ASSERT_TRUE(ok[2]); TEST_ASSERT_DOUBLE_WITHIN(1e-12, 1.0, v[2]);
+    TEST_ASSERT_TRUE(ok[3]); TEST_ASSERT_DOUBLE_WITHIN(1e-12, 0.0, v[3]);
+    TEST_ASSERT_FALSE(cw::parse_eth_batch(R"({"result":"0x1"})", v, ok, 4));
+    // Two-word return (Everstake withdrawRequest): only the first word counts.
+    const char *two = R"([{"jsonrpc":"2.0","id":1,"result":"0x00000000000000000000000000000000000000000000000029a2241af62c00000000000000000000000000000000000000000000000000000de0b6b3a7640000"}])";
+    TEST_ASSERT_TRUE(cw::parse_eth_batch(two, v, ok, 1));
+    TEST_ASSERT_TRUE(ok[0]); TEST_ASSERT_DOUBLE_WITHIN(1e-12, 3.0, v[0]);
+}
+
 static void test_esplora() {
     double b = 0;
     const char *j = R"({"address":"bc1q","chain_stats":{"funded_txo_count":3,"funded_txo_sum":150000000,"spent_txo_count":1,"spent_txo_sum":65000000,"tx_count":4},"mempool_stats":{"funded_txo_count":0,"funded_txo_sum":1000,"spent_txo_count":0,"spent_txo_sum":0,"tx_count":0}})";
@@ -83,6 +103,11 @@ static void test_format() {
     fmt_usd(999.999, 2, b, sizeof b);   TEST_ASSERT_EQUAL_STRING("$1,000.00", b);
     fmt_usd(0.5, 2, b, sizeof b);       TEST_ASSERT_EQUAL_STRING("$0.50", b);
     fmt_usd(1234567.0, 0, b, sizeof b); TEST_ASSERT_EQUAL_STRING("$1,234,567", b);
+    fmt_money(54210.05, 2, "EUR ", b, sizeof b); TEST_ASSERT_EQUAL_STRING("EUR 54,210.05", b);
+    fmt_money(85171550.0, 0, "ARS ", b, sizeof b); TEST_ASSERT_EQUAL_STRING("ARS 85.2M", b);
+    fmt_money(103.33e6, 0, "ARS ", b, sizeof b); TEST_ASSERT_EQUAL_STRING("ARS 103M", b);
+    fmt_money(2.5e9, 2, "COP ", b, sizeof b); TEST_ASSERT_EQUAL_STRING("COP 2.50B", b);
+    fmt_money(-12.5, 2, "R$", b, sizeof b); TEST_ASSERT_EQUAL_STRING("-R$12.50", b);
     fmt_amount(0.85, b, sizeof b);      TEST_ASSERT_EQUAL_STRING("0.85", b);
     fmt_amount(120, b, sizeof b);       TEST_ASSERT_EQUAL_STRING("120", b);
     fmt_amount(0.00012345, b, sizeof b);TEST_ASSERT_EQUAL_STRING("0.00012345", b);
@@ -93,10 +118,26 @@ static void test_format() {
     TEST_ASSERT_EQUAL_STRING("bc1qxy...0wlh", b);
 }
 
+static void test_fiat() {
+    Fiat f;
+    TEST_ASSERT_TRUE(fiat_from_code("ARS", f)); TEST_ASSERT_EQUAL(ARS, f);
+    TEST_ASSERT_FALSE(fiat_from_code("JPY", f));
+    bool inv;
+    TEST_ASSERT_NULL(fiat_fx_symbol(USD, inv));
+    TEST_ASSERT_EQUAL_STRING("EURUSDT", fiat_fx_symbol(EUR, inv)); TEST_ASSERT_TRUE(inv);
+    TEST_ASSERT_EQUAL_STRING("USDTARS", fiat_fx_symbol(ARS, inv)); TEST_ASSERT_FALSE(inv);
+    double p = 0;
+    TEST_ASSERT_TRUE(parse_binance_price(R"({"symbol":"USDTARS","price":"1759.20000000"})", p));
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 1759.2, p);
+    TEST_ASSERT_FALSE(parse_binance_price(R"({"code":-1121,"msg":"Invalid symbol."})", p));
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_wei);
     RUN_TEST(test_eth_rpc);
+    RUN_TEST(test_eth_batch);
+    RUN_TEST(test_fiat);
     RUN_TEST(test_esplora);
     RUN_TEST(test_solana);
     RUN_TEST(test_klines);

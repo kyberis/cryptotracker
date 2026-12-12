@@ -9,6 +9,7 @@
 #define CW_ADDR_LEN 96
 #define CW_LABEL_LEN 24
 #define CW_URL_LEN 112
+#define CW_DEFAULT_SOL_RPC "https://solana-rpc.publicnode.com"
 
 struct CwWallet {
     char address[CW_ADDR_LEN];
@@ -23,6 +24,9 @@ struct CwConfig {
     uint16_t balance_interval_min;  // how often on-chain balances are re-read (default 5)
     uint8_t brightness;             // 8..255
     uint8_t rotation;               // 0..3 (LilyGo rotation index)
+    uint8_t currency;               // cw::Fiat shown on screen (default USD)
+    uint8_t font_size;              // 0 small, 1 normal (default), 2 large
+    uint8_t alert_drop_pct;         // red on-screen alert when a held coin's 24h change hits -N% (0 = off, default 5)
     char tz[48];                    // POSIX TZ string for the clock
     bool tls_verify;                // verify HTTPS certificates (default on)
     char btc_api[CW_URL_LEN];       // esplora-compatible base URL

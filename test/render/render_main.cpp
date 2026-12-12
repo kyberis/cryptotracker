@@ -25,9 +25,13 @@ static uint32_t now_ms() { return 1000000; }
 
 static void load(AssetState &a, const double *tick, const float *r0, int n0, const float *r1, int n1, const float *r2, int n2) {
     a.price = tick[0]; a.change_pct = tick[1]; a.high24 = tick[2]; a.low24 = tick[3]; a.price_ok = true;
-    memcpy(a.chart[0], r0, n0 * 4); a.chart_n[0] = n0;
-    memcpy(a.chart[1], r1, n1 * 4); a.chart_n[1] = n1;
-    memcpy(a.chart[2], r2, n2 * 4); a.chart_n[2] = n2;
+    // Fixture has 24H/7D/30D; 12H = last half of 24H, 1H = the 24H tail stretched (visual only).
+    memcpy(a.chart[RANGE_24H], r0, n0 * 4); a.chart_n[RANGE_24H] = n0;
+    memcpy(a.chart[RANGE_7D], r1, n1 * 4); a.chart_n[RANGE_7D] = n1;
+    memcpy(a.chart[RANGE_30D], r2, n2 * 4); a.chart_n[RANGE_30D] = n2;
+    memcpy(a.chart[RANGE_12H], r0 + n0 / 2, (n0 - n0 / 2) * 4); a.chart_n[RANGE_12H] = n0 - n0 / 2;
+    for (int i = 0; i < 60; ++i) a.chart[RANGE_1H][i] = r0[n0 - 5 + i / 15] + (r0[n0 - 4 + i / 15 > n0 - 1 ? n0 - 1 : n0 - 4 + i / 15] - r0[n0 - 5 + i / 15]) * (i % 15) / 15.0f;
+    a.chart_n[RANGE_1H] = 60;
 }
 #define N(x) (int)(sizeof(x) / sizeof(x[0]))
 
@@ -71,15 +75,30 @@ int main(int argc, char **argv) {
             st.assets[a].balance += bal[a][i];
         }
     }
+    st.assets[1].staked = 3.2;  // sample ETH liquid staking (part of the 8.5)
+    st.fx = 1; st.fx_ok = true;
+    if (const char *cur = getenv("CW_CUR")) {  // e.g. CW_CUR=ARS:1759.2
+        char code[8] = ""; double fx = 1;
+        sscanf(cur, "%7[^:]:%lf", code, &fx);
+        cw::Fiat f;
+        if (cw::fiat_from_code(code, f)) { cfg.currency = f; st.fx = fx; }
+    }
     st.phase = NET_ONLINE;
     st.balances_at_ms = now_ms() - 128000;
     st.next_balances_ms = st.balances_at_ms + 5 * 60000;
     st.prices_at_ms = now_ms() - 20000;
 
+    if (const char *fs = getenv("CW_FONT")) ui_set_font_size((uint8_t)atoi(fs));  // 0..2
     ui_init(now_ms);
     ui_set_battery(78, false, true);
 
-    if (!strcmp(sc, "setup")) {
+    if (strcmp(sc, "splash")) ui_show_splash(false);
+    if (!strcmp(sc, "splash")) {
+        ui_render(st, cfg);
+    } else if (!strcmp(sc, "alert")) {
+        ui_render(st, cfg);
+        ui_show_drop_alert(cw::SOL, -7.42, 8000);
+    } else if (!strcmp(sc, "setup")) {
         CwConfig empty; config_defaults(empty);
         PortfolioState e; memset(&e, 0, sizeof e); e.phase = NET_NO_CONFIG;
         ui_render(e, empty);

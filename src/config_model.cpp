@@ -16,11 +16,13 @@ void config_defaults(CwConfig &c) {
     c.balance_interval_min = 5;
     c.brightness = 200;
     c.rotation = 1;  // landscape, USB-C on the left
+    c.font_size = 1;
+    c.alert_drop_pct = 5;
     copy(c.tz, sizeof c.tz, "CET-1CEST,M3.5.0,M10.5.0/3");
     c.tls_verify = true;
     copy(c.btc_api, sizeof c.btc_api, "https://mempool.space/api");
     copy(c.eth_rpc, sizeof c.eth_rpc, "https://ethereum-rpc.publicnode.com");
-    copy(c.sol_rpc, sizeof c.sol_rpc, "https://api.mainnet-beta.solana.com");
+    copy(c.sol_rpc, sizeof c.sol_rpc, CW_DEFAULT_SOL_RPC);
 }
 
 bool config_has_wifi(const CwConfig &c) { return c.wifi_ssid[0] != 0; }
@@ -93,6 +95,21 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         if (r < 0 || r > 3) { snprintf(err, err_len, "rotation must be 0..3"); return false; }
         c.rotation = (uint8_t)r;
     }
+    if (in["currency"].is<const char *>()) {
+        Fiat f;
+        if (!fiat_from_code(in["currency"], f)) { snprintf(err, err_len, "unsupported currency"); return false; }
+        c.currency = f;
+    }
+    if (in["alert_drop_pct"].is<int>()) {
+        int d = in["alert_drop_pct"];
+        if (d < 0 || d > 50) { snprintf(err, err_len, "alert_drop_pct must be 0..50"); return false; }
+        c.alert_drop_pct = (uint8_t)d;
+    }
+    if (in["font_size"].is<int>()) {
+        int f = in["font_size"];
+        if (f < 0 || f > 2) { snprintf(err, err_len, "font_size must be 0..2"); return false; }
+        c.font_size = (uint8_t)f;
+    }
     if (in["tz"].is<const char *>()) {
         const char *tz = in["tz"];
         if (!tz[0] || strlen(tz) >= sizeof c.tz) { snprintf(err, err_len, "invalid tz"); return false; }
@@ -110,6 +127,8 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
             copy(dst[a], CW_URL_LEN, u);
             size_t l = strlen(dst[a]);
             if (l && dst[a][l - 1] == '/') dst[a][l - 1] = 0;
+            // The official public Solana RPC now answers 403 to most clients: migrate the old default.
+            if (a == SOL && !strcmp(dst[a], "https://api.mainnet-beta.solana.com")) copy(dst[a], CW_URL_LEN, CW_DEFAULT_SOL_RPC);
         }
     }
 
@@ -134,6 +153,9 @@ void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets) {
     out["balance_interval_min"] = c.balance_interval_min;
     out["brightness"] = c.brightness;
     out["rotation"] = c.rotation;
+    out["font_size"] = c.font_size;
+    out["alert_drop_pct"] = c.alert_drop_pct;
+    out["currency"] = fiat_code((Fiat)c.currency);
     out["tz"] = c.tz;
     out["tls_verify"] = c.tls_verify;
     JsonObject ep = out["endpoints"].to<JsonObject>();

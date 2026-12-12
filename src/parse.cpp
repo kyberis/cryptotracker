@@ -2,6 +2,7 @@
 
 #include <ArduinoJson.h>
 #include <math.h>
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -76,6 +77,22 @@ bool parse_eth_rpc_balance(const char *json, double &eth) {
     if (deserializeJson(doc, json)) return false;
     const char *r = doc["result"];
     return r && parse_hex_wei_to_eth(r, eth);
+}
+
+bool parse_eth_batch(const char *json, double *out, bool *ok, int n) {
+    for (int i = 0; i < n; ++i) { out[i] = 0; ok[i] = false; }
+    JsonDocument doc;
+    if (deserializeJson(doc, json) || !doc.is<JsonArray>()) return false;
+    for (JsonObject o : doc.as<JsonArray>()) {
+        int id = o["id"] | 0;
+        const char *r = o["result"];
+        if (id < 1 || id > n || !r) continue;
+        if (!strcmp(r, "0x")) { out[id - 1] = 0; ok[id - 1] = true; continue; }  // no code at address
+        char word[67];  // multi-value returns: use only the first ABI word (0x + 64 hex)
+        snprintf(word, sizeof word, "%s", r);
+        ok[id - 1] = parse_hex_wei_to_eth(word, out[id - 1]);
+    }
+    return true;
 }
 
 bool parse_esplora_balance(const char *json, double &btc) {
@@ -173,11 +190,18 @@ static void group_thousands(const char *digits, char *buf, size_t n) {
     buf[o] = 0;
 }
 
-void fmt_usd(double v, int decimals, char *buf, size_t n) {
-    if (decimals < 0) decimals = 0;
-    if (decimals > 2) decimals = 2;
+void fmt_money(double v, int decimals, const char *prefix, char *buf, size_t n) {
     bool neg = v < 0;
     double a = fabs(v);
+    if (a >= 1e7) {
+        const char *suf = a >= 1e9 ? "B" : "M";
+        double d = a >= 1e9 ? a / 1e9 : a / 1e6;
+        int dp = d >= 100 ? 0 : d >= 10 ? 1 : 2;  // keep the width ~constant
+        snprintf(buf, n, "%s%s%.*f%s", neg ? "-" : "", prefix, dp, d, suf);
+        return;
+    }
+    if (decimals < 0) decimals = 0;
+    if (decimals > 2) decimals = 2;
     double scale = decimals == 2 ? 100.0 : decimals == 1 ? 10.0 : 1.0;
     unsigned long long cents = (unsigned long long)llround(a * scale);
     unsigned long long whole = cents / (unsigned long long)scale;
@@ -185,8 +209,41 @@ void fmt_usd(double v, int decimals, char *buf, size_t n) {
     char digits[32], grouped[40];
     snprintf(digits, sizeof digits, "%llu", whole);
     group_thousands(digits, grouped, sizeof grouped);
-    if (decimals == 0) snprintf(buf, n, "%s$%s", neg ? "-" : "", grouped);
-    else snprintf(buf, n, "%s$%s.%0*u", neg ? "-" : "", grouped, decimals, frac);
+    if (decimals == 0) snprintf(buf, n, "%s%s%s", neg ? "-" : "", prefix, grouped);
+    else snprintf(buf, n, "%s%s%s.%0*u", neg ? "-" : "", prefix, grouped, decimals, frac);
+}
+
+void fmt_usd(double v, int decimals, char *buf, size_t n) { fmt_money(v, decimals, "$", buf, n); }
+
+static const char *FIAT_CODE[FIAT_COUNT] = {"USD", "EUR", "GBP", "ARS", "BRL", "MXN", "COP"};
+static const char *FIAT_PREFIX[FIAT_COUNT] = {"$", "EUR ", "GBP ", "ARS ", "R$", "MXN ", "COP "};
+const char *fiat_code(Fiat f) { return f < FIAT_COUNT ? FIAT_CODE[f] : "USD"; }
+const char *fiat_prefix(Fiat f) { return f < FIAT_COUNT ? FIAT_PREFIX[f] : "$"; }
+const char *fiat_fx_symbol(Fiat f, bool &inverse) {
+    inverse = f == EUR || f == GBP;
+    switch (f) {
+        case EUR: return "EURUSDT";
+        case GBP: return "GBPUSDT";
+        case ARS: return "USDTARS";
+        case BRL: return "USDTBRL";
+        case MXN: return "USDTMXN";
+        case COP: return "USDTCOP";
+        default: return nullptr;
+    }
+}
+bool fiat_from_code(const char *code, Fiat &out) {
+    for (int i = 0; i < FIAT_COUNT; ++i)
+        if (code && !strcmp(code, FIAT_CODE[i])) { out = (Fiat)i; return true; }
+    return false;
+}
+
+bool parse_binance_price(const char *json, double &price) {
+    JsonDocument doc;
+    if (deserializeJson(doc, json)) return false;
+    const char *p = doc["price"];
+    if (!p) return false;
+    price = atof(p);
+    return price > 0;
 }
 
 void fmt_amount(double v, char *buf, size_t n) {

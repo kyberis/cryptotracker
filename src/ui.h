@@ -7,6 +7,8 @@
 
 typedef uint32_t (*ui_clock_fn)();   // returns millis()
 
+// Font size level 0..2 (small/normal/large); call before ui_init().
+void ui_set_font_size(uint8_t level);
 void ui_init(ui_clock_fn now_ms);
 // Re-render everything from a fresh snapshot (call when version changes).
 void ui_render(const PortfolioState &s, const CwConfig &cfg);
@@ -16,6 +18,10 @@ void ui_set_battery(int pct, bool charging, bool on_battery);
 void ui_set_refresh_cb(void (*cb)());
 // Setup screen when the device has no Wi-Fi/wallets yet.
 void ui_show_setup(bool show, const char *device_id);
+// Boot splash (logo + spinner). Shown by ui_init(); hide it once there is something to show.
+void ui_show_splash(bool show);
+// Full-screen pulsing red alert for a price drop (tap to dismiss; hides after `ms`).
+void ui_show_drop_alert(cw::Asset a, double change_pct, uint32_t ms);
 void ui_toast(const char *msg);
 // Programmatic navigation (used by the screenshot harness).
 void ui_goto_page(int page);

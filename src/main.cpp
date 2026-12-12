@@ -4,6 +4,8 @@
 #include <LV_Helper.h>
 #include <LilyGo_AMOLED.h>
 #include <WiFi.h>
+#include <driver/rtc_io.h>
+#include <esp_sleep.h>
 
 #include "net.h"
 #include "serial_cmd.h"
@@ -17,6 +19,7 @@ static uint32_t g_version = 0;
 static char g_device_id[16];
 static volatile bool g_cfg_changed = false;
 static volatile bool g_reboot = false;
+static volatile bool g_power_off = false;
 
 static uint32_t clock_ms() { return millis(); }
 
@@ -38,11 +41,70 @@ static void on_config_saved(bool reboot) {
 
 static void on_refresh() { net_request_refresh(); }
 
+// ── power off (deep sleep) ──────────────────────────────────────────────────
+// BOOT (GPIO0) held ~3 s or the configurator's "Power off": screen + Wi-Fi off, chip in
+// deep sleep. Pressing BOOT again wakes it, which is a normal boot (splash and all).
+static const gpio_num_t BOOT_PIN = GPIO_NUM_0;
+static const uint32_t POWER_HOLD_MS = 3000;
+
+static void on_power_off() { g_power_off = true; }
+
+static void power_off() {
+    CW_LOG("[POWER] off\n");
+    ui_toast("Apagando...");
+    for (int i = 0; i < 40; ++i) { lv_timer_handler(); delay(20); }
+    // Wait for BOOT to be released, or the low level would wake the chip right away.
+    while (digitalRead(BOOT_PIN) == LOW) delay(10);
+    delay(80);
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    amoled.sleep(true);  // panel sleep-in, panel power off, PMU ADC off, touch sleep
+    rtc_gpio_pullup_en(BOOT_PIN);
+    rtc_gpio_pulldown_dis(BOOT_PIN);
+    esp_sleep_enable_ext0_wakeup(BOOT_PIN, 0);
+    Serial.flush();
+    esp_deep_sleep_start();
+}
+
+static void poll_boot_button() {
+    static uint32_t down_at = 0;
+    static bool hinted = false;
+    if (digitalRead(BOOT_PIN) == LOW) {
+        if (!down_at) down_at = millis();
+        uint32_t held = millis() - down_at;
+        if (held > 800 && !hinted) { hinted = true; ui_toast("Mantener para apagar..."); }
+        if (held >= POWER_HOLD_MS) power_off();
+    } else {
+        down_at = 0;
+        hinted = false;
+    }
+}
+
+// Configurator "Test alert": same screen as a real drop, on the coin you hold most of
+// (by value), at the configured threshold. Doesn't touch the real alert state.
+static void on_test_alert() {
+    int pick = 0;
+    double best = -1;
+    for (int a = 0; a < cw::ASSET_COUNT; ++a) {
+        double v = asset_value(g_state, (cw::Asset)a);
+        if (g_cfg.wallet_count[a] && v > best) { best = v; pick = a; }
+    }
+    double pct = -(double)(g_cfg.alert_drop_pct ? g_cfg.alert_drop_pct : 5) - 0.4;
+    CW_LOG("[ALERT] test %s %.1f%%\n", cw::asset_symbol((cw::Asset)pick), pct);
+    ui_show_drop_alert((cw::Asset)pick, pct, 8000);
+}
+
+// The serial command handler and LVGL both run here; 8 KB (default) overflowed on "set".
+SET_LOOP_TASK_STACK_SIZE(16 * 1024);
+
 void setup() {
     Serial.begin(115200);
     Serial.setRxBufferSize(4096);
     delay(200);
     Serial.println("Crypto Wallet Leaf booting...");
+    if (esp_sleep_get_wakeup_cause() == ESP_SLEEP_WAKEUP_EXT0) Serial.println("[POWER] woke up (BOOT)");
+    rtc_gpio_deinit(BOOT_PIN);  // back to a normal GPIO after a deep-sleep wake
+    pinMode(BOOT_PIN, INPUT_PULLUP);
 
     storage_load(g_cfg);
 
@@ -60,7 +122,8 @@ void setup() {
     WiFi.macAddress(mac);
     snprintf(g_device_id, sizeof g_device_id, "CW-%02X%02X", mac[4], mac[5]);
 
-    serial_cmd_init({&g_cfg, on_config_saved, on_refresh});
+    serial_cmd_init({&g_cfg, on_config_saved, on_refresh, on_test_alert, on_power_off});
+    ui_set_font_size(g_cfg.font_size);
     ui_init(clock_ms);
     ui_set_refresh_cb(on_refresh);
     net_start(g_cfg);
@@ -73,12 +136,54 @@ void setup() {
                   config_total_wallets(g_cfg), g_cfg.wifi_ssid);
 }
 
+// Boot splash stays at least SPLASH_MIN_MS; then it goes as soon as amounts can be shown
+// (prices known, from flash or the network) or there is nothing to show (setup screen),
+// and never longer than SPLASH_MAX_MS. Charts may still be loading behind it.
+static const uint32_t SPLASH_MIN_MS = 2000, SPLASH_MAX_MS = 12000;
+static bool splash_done() {
+    if (millis() < SPLASH_MIN_MS) return false;
+    if (needs_setup() || millis() > SPLASH_MAX_MS) return true;
+    for (auto &a : g_state.assets) if (a.price_ok) return true;
+    return false;
+}
+
+// Price-drop alert. Fires when a held coin's 24h change reaches -N%, -2N%, -3N%...
+// (one alert per level), re-arms once it recovers above -(N-1)%. Only on fresh
+// network prices: values restored from flash at boot never trigger it.
+static int8_t g_alert_level[cw::ASSET_COUNT];
+static uint32_t g_alert_prices_at = 0;
+static void check_drop_alerts() {
+    if (!g_cfg.alert_drop_pct || !g_state.prices_at_ms || g_state.prices_at_ms == g_alert_prices_at) return;
+    g_alert_prices_at = g_state.prices_at_ms;
+    const double step = g_cfg.alert_drop_pct;
+    int worst = -1;
+    int8_t worst_lvl = 0;
+    for (int a = 0; a < cw::ASSET_COUNT; ++a) {
+        const AssetState &as = g_state.assets[a];
+        if (!as.price_ok || g_cfg.wallet_count[a] == 0) continue;
+        if (as.change_pct > -(step - 1)) { g_alert_level[a] = 0; continue; }  // recovered: re-arm
+        int8_t lvl = (int8_t)(-as.change_pct / step);                         // 1 = -N%, 2 = -2N%...
+        if (lvl > g_alert_level[a]) {
+            g_alert_level[a] = lvl;
+            if (lvl > worst_lvl) { worst_lvl = lvl; worst = a; }
+        }
+    }
+    if (worst >= 0) {
+        CW_LOG("[ALERT] %s %.2f%% 24h\n", cw::asset_symbol((cw::Asset)worst), g_state.assets[worst].change_pct);
+        ui_show_drop_alert((cw::Asset)worst, g_state.assets[worst].change_pct, 8000);
+    }
+}
+
 void loop() {
     static uint32_t last_tick = 0, last_batt = 0, last_shift = 0;
+    static bool splash = true;
+    if (splash && splash_done()) { splash = false; ui_show_splash(false); }
     static int8_t shift = 0;
     uint32_t now = millis();
 
     serial_cmd_poll();
+    poll_boot_button();
+    if (g_power_off) power_off();
 
     if (g_cfg_changed) {
         g_cfg_changed = false;
@@ -98,6 +203,7 @@ void loop() {
     if (net_snapshot(g_state, g_version)) {
         g_version = g_state.version;
         ui_render(g_state, g_cfg);
+        if (!splash) check_drop_alerts();
     }
 
     if (now - last_batt > 30000 || !last_batt) {
