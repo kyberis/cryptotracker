@@ -32,6 +32,16 @@ static void test_alert_level() {
     TEST_ASSERT_EQUAL(0, next_alert_level(2, -3.9, 5));   // recovered: re-arm
 }
 
+static void test_flash_due() {
+    // The flash compares against the price of ~1 minute ago, whatever the refresh rate.
+    TEST_ASSERT_FALSE(cw::flash_due(1000, 1000 + 10300));   // one fast round later
+    TEST_ASSERT_FALSE(cw::flash_due(1000, 1000 + 51500));   // five rounds
+    TEST_ASSERT_TRUE(cw::flash_due(1000, 1000 + 61800));    // six rounds of ~10.3 s
+    TEST_ASSERT_TRUE(cw::flash_due(1000, 1000 + 59900));    // 60 s cadence with a little jitter
+    TEST_ASSERT_TRUE(cw::flash_due(1000, 1000 + 300000));   // battery: every round
+    TEST_ASSERT_TRUE(cw::flash_due(0xFFFFF000u, 0xFFFFF000u + 60000));  // millis() wrap
+}
+
 static void test_window_size() {
     char b[8];
     fmt_window_size(6, b, sizeof b);
@@ -48,5 +58,6 @@ int main() {
     RUN_TEST(test_drop_from_peak);
     RUN_TEST(test_alert_level);
     RUN_TEST(test_window_size);
+    RUN_TEST(test_flash_due);
     return UNITY_END();
 }

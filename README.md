@@ -28,8 +28,8 @@ The screenshots come from the real UI (`src/ui.cpp`) rendered with LVGL 8.4 on t
 - **Charts:** 1H / 12H / 24H / 7D / 30D, with price references on the Y axis.
 - **Price-drop alert:** full-screen pulsing red alert when a coin you hold falls a chosen
   percentage below its high of the last 6 h (window configurable: 1–24 h).
-- **Price flash:** each price update briefly tints the coin's card: green when it rises, orange
-  when it falls, red when a single update falls 0.5 % or more (configurable, can be turned off).
+- **Price flash:** once a minute the coin's card briefly tints: green when it rose, orange
+  when it fell, red when it fell 0.5 % or more in that minute (configurable, can be turned off).
 - **Instant boot:** a splash screen, then amounts right away from the last balances and prices
   saved in flash; charts fill in when they arrive.
 - **Power-aware refresh:** prices every 10 s while on USB power, everything every 5 min on
@@ -169,7 +169,7 @@ desktop Chrome, Edge, Brave or Opera. Keep only **one** configurator tab connect
    | Price-drop alert | off, −3 %, −5 % (default), −10 %, −15 % below the window high |
    | Alert window | last 1, 2, 4, 6 (default), 12 or 24 h |
    | Flash on price updates | on (default) / off |
-   | Red flash when a single update drops | −0.3 %, −0.5 % (default), −1 %, −2 % |
+   | Red flash when the price drops within a minute | −0.3 %, −0.5 % (default), −1 %, −2 % |
    | Font size | small, normal, large (reboots) |
    | Brightness | 8–255 |
    | Advanced | data server URLs, HTTPS certificate verification |
@@ -194,9 +194,10 @@ and *Factory reset*.
   from Binance's rolling-window ticker). It fires again at each further multiple (−5 %, −10 %, …)
   and re-arms once the coin is back above −(N−1) % (−4 % for a 5 % threshold); saving other
   settings doesn't re-trigger it. It never fires on prices restored from flash at boot.
-- **Price flash:** every price update tints each coin's card for ~1.4 s, and the price on
-  the detail view: green if it rose, orange if it fell, red if it fell by the red-flash threshold or
-  more since the previous update. No flash on the first update after boot.
+- **Price flash:** about once a minute (and on every update on battery) each coin's card tints
+  for ~1.4 s, and the price on the detail view: green if it rose, orange if it fell, red if it fell
+  by the red-flash threshold or more, compared with the price about a minute earlier. Fast USB
+  refreshes in between don't flash. No flash on the first update after boot.
 - The footer shows how long ago balances were read and when the next read happens.
 - Next to "Valor total", the dashboard counts down to the next price update (10 s on USB, 5 min on battery by default) and the
   next balance read (`Precio 0:42   Saldos 2:52`).

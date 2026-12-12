@@ -27,4 +27,6 @@ void fmt_window_size(uint8_t hours, char *buf, size_t n) {
     else snprintf(buf, n, "%uh", (unsigned)hours);
 }
 
+bool flash_due(uint32_t base_ms, uint32_t now_ms) { return now_ms - base_ms >= 58000u; }
+
 }  // namespace cw

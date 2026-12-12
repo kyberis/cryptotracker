@@ -20,6 +20,11 @@ double drop_from_peak_pct(double peak, double price);
 // drop is above -(N-1)%. The caller alerts when the result exceeds `level`.
 int8_t next_alert_level(int8_t level, double drop_pct, double step);
 
+// The tile flash compares against the price of about a minute ago, so fast refreshes
+// don't flash every few seconds: true once ~60 s (58 s, for round jitter) have passed
+// since the baseline update. Safe across millis() wrap.
+bool flash_due(uint32_t base_ms, uint32_t now_ms);
+
 // Binance rolling-window size: 6 -> "6h", 24 -> "1d".
 void fmt_window_size(uint8_t hours, char *buf, size_t n);
 
