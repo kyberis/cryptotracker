@@ -177,6 +177,22 @@ static void check_drop_alerts() {
     }
 }
 
+// Price-update flash: compares each fresh network price with the previous one from the
+// network (never with prices restored from flash, so the first round after boot is silent).
+static double g_flash_prev[cw::ASSET_COUNT];
+static uint32_t g_flash_prices_at = 0;
+static void check_price_flash(bool show) {
+    if (!g_state.prices_at_ms || g_state.prices_at_ms == g_flash_prices_at) return;
+    g_flash_prices_at = g_state.prices_at_ms;
+    for (int a = 0; a < cw::ASSET_COUNT; ++a) {
+        const AssetState &as = g_state.assets[a];
+        if (!as.price_ok) continue;
+        if (show && g_cfg.flash_enabled)
+            ui_flash_price((cw::Asset)a, cw::classify_move(g_flash_prev[a], as.price, g_cfg.flash_red_pct));
+        g_flash_prev[a] = as.price;
+    }
+}
+
 void loop() {
     static uint32_t last_tick = 0, last_batt = 0, last_shift = 0;
     static bool splash = true;
@@ -206,6 +222,7 @@ void loop() {
     if (net_snapshot(g_state, g_version)) {
         g_version = g_state.version;
         ui_render(g_state, g_cfg);
+        check_price_flash(!splash);
         if (!splash) check_drop_alerts();
     }
 

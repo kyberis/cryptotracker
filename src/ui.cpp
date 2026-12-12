@@ -711,6 +711,38 @@ static void build_splash() {
     lv_obj_align(sp, LV_ALIGN_BOTTOM_MID, 0, s_landscape ? -30 : -48);
 }
 
+// Price-update flash: one low-intensity fade, no repeat.
+#define C_FLASH_DN 0xfb923c
+static const int32_t FLASH_PEAK_OPA = 56;   // ~22 % of the flash color at the start
+static const uint32_t FLASH_MS = 1400;
+static uint32_t s_flash_tile_col[ASSET_COUNT], s_flash_price_col;
+static int s_flash_price_asset = -1;  // asset whose flash is running on t_price
+
+static void flash_tile_cb(void *obj, int32_t v) {
+    for (int a = 0; a < ASSET_COUNT; ++a)
+        if (d_tiles[a].card == obj)
+            lv_obj_set_style_bg_color((lv_obj_t *)obj, lv_color_mix(lv_color_hex(s_flash_tile_col[a]), lv_color_hex(C_CARD), (uint8_t)v), 0);
+}
+static void flash_price_cb(void *obj, int32_t v) {
+    lv_obj_set_style_text_color((lv_obj_t *)obj, lv_color_mix(lv_color_hex(s_flash_price_col), lv_color_hex(C_TX), (uint8_t)v), 0);
+}
+static void flash_start(lv_obj_t *obj, lv_anim_exec_xcb_t cb) {
+    lv_anim_del(obj, cb);
+    lv_anim_t an;
+    lv_anim_init(&an);
+    lv_anim_set_var(&an, obj);
+    lv_anim_set_exec_cb(&an, cb);
+    lv_anim_set_values(&an, FLASH_PEAK_OPA, 0);  // ends at exactly the base color (mix 0)
+    lv_anim_set_time(&an, FLASH_MS);
+    lv_anim_set_path_cb(&an, lv_anim_path_ease_out);
+    lv_anim_start(&an);
+}
+static void flash_price_stop() {
+    s_flash_price_asset = -1;
+    lv_anim_del(t_price, flash_price_cb);
+    lv_obj_set_style_text_color(t_price, lv_color_hex(C_TX), 0);
+}
+
 // Price-drop alert: full-screen red, pulsing, for a few seconds. Tap to dismiss.
 // Pulses between two solid reds (stays opaque so the dashboard never bleeds through).
 static void alert_pulse_cb(void *obj, int32_t v) {
@@ -841,6 +873,7 @@ static void render_dashboard() {
 
 static void render_detail() {
     char b[96], amt[24];
+    if (s_flash_price_asset >= 0 && s_flash_price_asset != s_det_asset) flash_price_stop();  // don't tint another coin's price
     Asset a = s_det_asset;
     const AssetState &as = s_st.assets[a];
     snprintf(b, sizeof b, "%s", asset_name(a));
@@ -1039,6 +1072,18 @@ void ui_show_drop_alert(Asset a, double drop_pct, uint8_t window_h, uint32_t ms)
     lv_anim_set_repeat_count(&an, LV_ANIM_REPEAT_INFINITE);
     lv_anim_start(&an);
     s_alert_until = (s_now ? s_now() : 0) + ms;
+}
+
+void ui_flash_price(Asset a, PriceMove m) {
+    if (m == MOVE_NONE || a >= ASSET_COUNT) return;
+    uint32_t col = m == MOVE_UP ? C_UP : m == MOVE_DOWN ? C_FLASH_DN : C_DN;
+    s_flash_tile_col[a] = col;
+    flash_start(d_tiles[a].card, flash_tile_cb);
+    if (a == s_det_asset) {
+        s_flash_price_col = col;
+        s_flash_price_asset = a;
+        flash_start(t_price, flash_price_cb);
+    }
 }
 
 void ui_show_splash(bool show) {

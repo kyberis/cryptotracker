@@ -98,6 +98,11 @@ int main(int argc, char **argv) {
     } else if (!strcmp(sc, "alert")) {
         ui_render(st, cfg);
         ui_show_drop_alert(cw::SOL, -7.42, 6, 8000);
+    } else if (!strcmp(sc, "flash")) {
+        ui_render(st, cfg);
+        ui_flash_price(cw::BTC, cw::MOVE_UP);
+        ui_flash_price(cw::ETH, cw::MOVE_DOWN);
+        ui_flash_price(cw::SOL, cw::MOVE_BIG_DOWN);
     } else if (!strcmp(sc, "setup")) {
         CwConfig empty; config_defaults(empty);
         PortfolioState e; memset(&e, 0, sizeof e); e.phase = NET_NO_CONFIG;

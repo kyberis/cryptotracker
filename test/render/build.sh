@@ -11,5 +11,5 @@ for f in $(find "$LVGL/src" -name '*.c'); do
 done
 wait
 g++ -std=c++17 $CFLAGS -I"$ARDUINOJSON" render_main.cpp ../../src/ui.cpp ../../src/parse.cpp \
-    ../../src/config_model.cpp ../../src/state.cpp "$OUT"/obj/*.o -o "$OUT/render"
+    ../../src/config_model.cpp ../../src/price_signal.cpp ../../src/state.cpp "$OUT"/obj/*.o -o "$OUT/render"
 echo "built $OUT/render"

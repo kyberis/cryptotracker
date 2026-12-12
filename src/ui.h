@@ -3,6 +3,7 @@
 // device and in the host screenshot harness (test/render).
 #include <lvgl.h>
 #include "config_model.h"
+#include "price_signal.h"
 #include "state.h"
 
 typedef uint32_t (*ui_clock_fn)();   // returns millis()
@@ -23,6 +24,9 @@ void ui_show_splash(bool show);
 // Full-screen pulsing red alert for a price drop of `drop_pct` below the high of the last
 // `window_h` hours (tap to dismiss; hides after `ms`).
 void ui_show_drop_alert(cw::Asset a, double drop_pct, uint8_t window_h, uint32_t ms);
+// Subtle one-shot flash on a price update: the asset's dashboard tile (and the detail price
+// if that asset is shown) tints green (up), orange (down) or red (big drop) and fades out.
+void ui_flash_price(cw::Asset a, cw::PriceMove m);
 void ui_toast(const char *msg);
 // Programmatic navigation (used by the screenshot harness).
 void ui_goto_page(int page);
