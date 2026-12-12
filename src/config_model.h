@@ -26,7 +26,11 @@ struct CwConfig {
     uint8_t rotation;               // 0..3 (LilyGo rotation index)
     uint8_t currency;               // cw::Fiat shown on screen (default USD)
     uint8_t font_size;              // 0 small, 1 normal (default), 2 large
-    uint8_t alert_drop_pct;         // red on-screen alert when a held coin's 24h change hits -N% (0 = off, default 5)
+    uint8_t alert_drop_pct;         // red on-screen alert when a held coin falls N% below its high over the
+                                    // last alert_window_h hours (0 = off, default 5)
+    uint8_t alert_window_h;         // 1, 2, 4, 6 (default), 12 or 24
+    bool flash_enabled;             // subtle tile flash on each price update (default on)
+    float flash_red_pct;            // a single update falling this % or more flashes red (0.1..10, default 0.5)
     char tz[48];                    // POSIX TZ string for the clock
     bool tls_verify;                // verify HTTPS certificates (default on)
     char btc_api[CW_URL_LEN];       // esplora-compatible base URL

@@ -103,6 +103,46 @@ static void test_alert_drop() {
     TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
 }
 
+static void test_alert_window() {
+    CwConfig c; config_defaults(c);
+    TEST_ASSERT_EQUAL(6, c.alert_window_h);
+    char err[96];
+    JsonDocument in;
+    deserializeJson(in, R"({"alert_window_h":12})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL(12, c.alert_window_h);
+    deserializeJson(in, R"({"alert_window_h":5})");  // not in {1,2,4,6,12,24}
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL(12, c.alert_window_h);
+    JsonDocument out;
+    config_to_json(c, out.to<JsonObject>(), false);
+    TEST_ASSERT_EQUAL(12, out["alert_window_h"].as<int>());
+}
+
+static void test_flash() {
+    CwConfig c; config_defaults(c);
+    TEST_ASSERT_TRUE(c.flash_enabled);
+    TEST_ASSERT_FLOAT_WITHIN(1e-6, 0.5f, c.flash_red_pct);
+    char err[96];
+    JsonDocument in;
+    deserializeJson(in, R"({"flash_enabled":false,"flash_red_pct":1})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_FALSE(c.flash_enabled);
+    TEST_ASSERT_FLOAT_WITHIN(1e-6, 1.0f, c.flash_red_pct);
+    deserializeJson(in, R"({"flash_red_pct":0.05})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    deserializeJson(in, R"({"flash_red_pct":11})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    deserializeJson(in, R"({"flash_enabled":1})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_FLOAT_WITHIN(1e-6, 1.0f, c.flash_red_pct);
+    TEST_ASSERT_FALSE(c.flash_enabled);
+    JsonDocument out;
+    config_to_json(c, out.to<JsonObject>(), false);
+    TEST_ASSERT_FALSE(out["flash_enabled"].as<bool>());
+    TEST_ASSERT_FLOAT_WITHIN(1e-6, 1.0f, out["flash_red_pct"].as<float>());
+}
+
 static void test_currency() {
     CwConfig c; config_defaults(c);
     TEST_ASSERT_EQUAL(cw::USD, c.currency);
@@ -125,6 +165,8 @@ int main(int, char **) {
     RUN_TEST(test_font_size);
     RUN_TEST(test_currency);
     RUN_TEST(test_alert_drop);
+    RUN_TEST(test_alert_window);
+    RUN_TEST(test_flash);
     RUN_TEST(test_sol_rpc_migration);
     return UNITY_END();
 }

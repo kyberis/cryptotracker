@@ -18,6 +18,9 @@ void config_defaults(CwConfig &c) {
     c.rotation = 1;  // landscape, USB-C on the left
     c.font_size = 1;
     c.alert_drop_pct = 5;
+    c.alert_window_h = 6;
+    c.flash_enabled = true;
+    c.flash_red_pct = 0.5f;
     copy(c.tz, sizeof c.tz, "CET-1CEST,M3.5.0,M10.5.0/3");
     c.tls_verify = true;
     copy(c.btc_api, sizeof c.btc_api, "https://mempool.space/api");
@@ -105,6 +108,23 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         if (d < 0 || d > 50) { snprintf(err, err_len, "alert_drop_pct must be 0..50"); return false; }
         c.alert_drop_pct = (uint8_t)d;
     }
+    if (!in["alert_window_h"].isNull()) {
+        int w = in["alert_window_h"].is<int>() ? in["alert_window_h"].as<int>() : -1;
+        if (w != 1 && w != 2 && w != 4 && w != 6 && w != 12 && w != 24) {
+            snprintf(err, err_len, "alert_window_h must be 1,2,4,6,12 or 24");
+            return false;
+        }
+        c.alert_window_h = (uint8_t)w;
+    }
+    if (!in["flash_enabled"].isNull()) {
+        if (!in["flash_enabled"].is<bool>()) { snprintf(err, err_len, "flash_enabled must be bool"); return false; }
+        c.flash_enabled = in["flash_enabled"];
+    }
+    if (!in["flash_red_pct"].isNull()) {
+        double r = (in["flash_red_pct"].is<float>() || in["flash_red_pct"].is<int>()) ? in["flash_red_pct"].as<double>() : -1;
+        if (r < 0.1 - 1e-9 || r > 10 + 1e-9) { snprintf(err, err_len, "flash_red_pct must be 0.1..10"); return false; }
+        c.flash_red_pct = (float)r;
+    }
     if (in["font_size"].is<int>()) {
         int f = in["font_size"];
         if (f < 0 || f > 2) { snprintf(err, err_len, "font_size must be 0..2"); return false; }
@@ -155,6 +175,9 @@ void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets) {
     out["rotation"] = c.rotation;
     out["font_size"] = c.font_size;
     out["alert_drop_pct"] = c.alert_drop_pct;
+    out["alert_window_h"] = c.alert_window_h;
+    out["flash_enabled"] = c.flash_enabled;
+    out["flash_red_pct"] = c.flash_red_pct;
     out["currency"] = fiat_code((Fiat)c.currency);
     out["tz"] = c.tz;
     out["tls_verify"] = c.tls_verify;
