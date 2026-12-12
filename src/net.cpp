@@ -14,8 +14,8 @@
 using namespace cw;
 
 static const char *PRICE_BASES[] = {"https://data-api.binance.vision", "https://api.binance.com"};
-static const uint32_t PRICE_EVERY_MS = 60UL * 1000;
 static const uint32_t CHART_EVERY_MS = 15UL * 60 * 1000;
+static const uint32_t SLOW_EVERY_MS = 60UL * 1000;  // FX rates and the 1H chart: no need to follow fast price rounds
 static const uint32_t WIFI_RETRY_MS = 15UL * 1000;
 // Binance kline query per ChartRange (<= CW_CHART_MAX points).
 static const char *RANGE_QUERY[RANGE_COUNT] = {"interval=1m&limit=60", "interval=15m&limit=48", "interval=15m&limit=96",
@@ -26,6 +26,7 @@ static PortfolioState s_state;      // guarded by s_mtx
 static CwConfig s_cfg;              // guarded by s_mtx
 static volatile bool s_cfg_dirty = false;
 static volatile bool s_refresh = false;
+static volatile bool s_on_battery = false;  // set by the UI loop from the PMU (VBUS absent)
 
 // Wi-Fi test request/result, guarded by s_mtx.
 static bool s_test_pending = false, s_test_running = false, s_test_done = false;
@@ -455,7 +456,7 @@ static bool run_wifi_test(const CwConfig &cfg) {
 static void net_task(void *) {
     CwConfig cfg;
     { Lock l; cfg = s_cfg; }
-    uint32_t last_prices = 0, last_charts = 0, last_balances = 0, last_wifi_try = 0;
+    uint32_t last_prices = 0, last_charts = 0, last_balances = 0, last_wifi_try = 0, last_slow = 0;
     bool first_round = true;
     if (config_has_wifi(cfg)) { wifi_connect(cfg); last_wifi_try = millis(); }
 
@@ -505,18 +506,22 @@ static void net_task(void *) {
             continue;
         }
 
-        uint32_t bal_every = (uint32_t)cfg.balance_interval_min * 60UL * 1000UL;
+        bool batt = s_on_battery;
+        uint32_t price_every = config_price_every_ms(cfg, batt);
+        uint32_t bal_every = config_balance_every_ms(cfg, batt);
         bool force = s_refresh;
         s_refresh = false;
 
-        if (force || first_round || now - last_prices >= PRICE_EVERY_MS) {
+        if (force || first_round || now - last_prices >= price_every) {
+            last_prices = millis();  // the period runs from round start, so a slow round doesn't stretch it
             { Lock l; s_state.fetching = true; publish(); }
             round_prices(cfg);
-            round_fx(cfg);
+            bool slow = force || first_round || last_prices - last_slow >= SLOW_EVERY_MS;
+            if (slow) round_fx(cfg);
             { Lock l; save_prices(cfg.currency, cfg.currency2); }
-            if (!first_round) round_charts(cfg.tls_verify, true);  // first round fetches all charts below
-            last_prices = millis();
-            { Lock l; s_state.next_prices_ms = last_prices + PRICE_EVERY_MS; publish(); }  // countdown right away
+            if (slow && !first_round) round_charts(cfg.tls_verify, true);  // first round fetches all charts below
+            if (slow) last_slow = last_prices;
+            { Lock l; s_state.next_prices_ms = last_prices + price_every; publish(); }  // countdown right away
         }
         if (config_total_wallets(cfg) > 0 && (force || first_round || now - last_balances >= bal_every)) {
             { Lock l; s_state.fetching = true; publish(); }
@@ -532,7 +537,7 @@ static void net_task(void *) {
         {
             Lock l;
             s_state.next_balances_ms = last_balances + bal_every;
-            s_state.next_prices_ms = last_prices + PRICE_EVERY_MS;
+            s_state.next_prices_ms = last_prices + price_every;
             if (s_state.fetching) { s_state.fetching = false; publish(); }
         }
         vTaskDelay(pdMS_TO_TICKS(250));
@@ -564,6 +569,13 @@ void net_update_config(const CwConfig &cfg) {
 }
 
 void net_request_refresh() { s_refresh = true; }
+
+void net_set_on_battery(bool on_battery) {
+    if (on_battery != s_on_battery) CW_LOG("[POWER] %s\n", on_battery ? "battery" : "USB");
+    s_on_battery = on_battery;
+}
+
+bool net_on_battery() { return s_on_battery; }
 
 bool net_snapshot(PortfolioState &out, uint32_t known_version) {
     Lock l;

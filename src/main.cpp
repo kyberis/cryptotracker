@@ -131,6 +131,7 @@ void setup() {
     ui_set_font_size(g_cfg.font_size);
     ui_init(clock_ms);
     ui_set_refresh_cb(on_refresh);
+    net_set_on_battery(!amoled.isVbusIn());
     net_start(g_cfg);
 
     net_snapshot_force(g_state);
@@ -195,7 +196,7 @@ static void check_price_flash(bool show) {
 }
 
 void loop() {
-    static uint32_t last_tick = 0, last_batt = 0, last_shift = 0;
+    static uint32_t last_tick = 0, last_batt = 0, last_shift = 0, last_vbus = 0;
     static bool splash = true;
     if (splash && splash_done()) { splash = false; ui_show_splash(false); }
     static int8_t shift = 0;
@@ -229,6 +230,13 @@ void loop() {
         if (!splash) check_drop_alerts();
     }
 
+    // Power source: checked often so plugging in speeds prices up within seconds.
+    if (now - last_vbus >= 2000) {
+        last_vbus = now;
+        bool vbus = amoled.isVbusIn();
+        if (vbus == net_on_battery()) last_batt = 0;  // source changed: refresh the battery icon now
+        net_set_on_battery(!vbus);
+    }
     if (now - last_batt > 30000 || !last_batt) {
         last_batt = now;
         float v = amoled.getBattVoltage() / 1000.0f;

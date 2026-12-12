@@ -173,6 +173,39 @@ static void test_flash() {
     TEST_ASSERT_FLOAT_WITHIN(1e-6, 1.0f, out["flash_red_pct"].as<float>());
 }
 
+static void test_refresh_intervals() {
+    CwConfig c; config_defaults(c);
+    TEST_ASSERT_EQUAL(10, c.price_interval_s);
+    TEST_ASSERT_EQUAL(5, c.battery_interval_min);
+    // On USB: prices every price_interval_s, balances every balance_interval_min.
+    TEST_ASSERT_EQUAL_UINT32(10000, config_price_every_ms(c, false));
+    TEST_ASSERT_EQUAL_UINT32(300000, config_balance_every_ms(c, false));
+    // On battery: everything every battery_interval_min (balances never more often than on USB).
+    TEST_ASSERT_EQUAL_UINT32(300000, config_price_every_ms(c, true));
+    TEST_ASSERT_EQUAL_UINT32(300000, config_balance_every_ms(c, true));
+    char err[96];
+    JsonDocument in;
+    deserializeJson(in, R"({"price_interval_s":30,"battery_interval_min":2,"balance_interval_min":10})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL_UINT32(30000, config_price_every_ms(c, false));
+    TEST_ASSERT_EQUAL_UINT32(120000, config_price_every_ms(c, true));
+    TEST_ASSERT_EQUAL_UINT32(600000, config_balance_every_ms(c, true));
+    deserializeJson(in, R"({"price_interval_s":9})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    deserializeJson(in, R"({"price_interval_s":601})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    deserializeJson(in, R"({"battery_interval_min":0})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    deserializeJson(in, R"({"battery_interval_min":61})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL(30, c.price_interval_s);
+    TEST_ASSERT_EQUAL(2, c.battery_interval_min);
+    JsonDocument out;
+    config_to_json(c, out.to<JsonObject>(), false);
+    TEST_ASSERT_EQUAL(30, out["price_interval_s"].as<int>());
+    TEST_ASSERT_EQUAL(2, out["battery_interval_min"].as<int>());
+}
+
 static void test_currency() {
     CwConfig c; config_defaults(c);
     TEST_ASSERT_EQUAL(cw::USD, c.currency);
@@ -199,6 +232,7 @@ int main(int, char **) {
     RUN_TEST(test_currency2);
     RUN_TEST(test_alert_settings_changed);
     RUN_TEST(test_flash);
+    RUN_TEST(test_refresh_intervals);
     RUN_TEST(test_sol_rpc_migration);
     return UNITY_END();
 }

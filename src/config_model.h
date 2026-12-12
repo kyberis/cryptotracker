@@ -22,7 +22,9 @@ struct CwConfig {
     char wifi_pass[65];
     CwWallet wallets[cw::ASSET_COUNT][CW_MAX_WALLETS];
     uint8_t wallet_count[cw::ASSET_COUNT];
-    uint16_t balance_interval_min;  // how often on-chain balances are re-read (default 5)
+    uint16_t balance_interval_min;  // how often on-chain balances are re-read on USB power (default 5)
+    uint16_t price_interval_s;      // prices on USB power, seconds (10..600, default 10 = as often as practical)
+    uint16_t battery_interval_min;  // on battery, prices and balances at most this often (1..60, default 5)
     uint8_t brightness;             // 8..255
     uint8_t rotation;               // 0..3 (LilyGo rotation index)
     uint8_t currency;               // cw::Fiat shown on screen (default USD)
@@ -45,6 +47,11 @@ bool config_has_wifi(const CwConfig &c);
 int config_total_wallets(const CwConfig &c);
 // True when a setting that defines the price-drop alert (threshold or window) differs.
 bool config_alert_changed(const CwConfig &a, const CwConfig &b);
+
+// Refresh periods for the current power source. On battery prices follow
+// battery_interval_min, and balances the longer of it and balance_interval_min.
+uint32_t config_price_every_ms(const CwConfig &c, bool on_battery);
+uint32_t config_balance_every_ms(const CwConfig &c, bool on_battery);
 
 // Apply a (partial) JSON update. Only keys present are changed. On any
 // validation error nothing is modified and `err` explains the first problem.

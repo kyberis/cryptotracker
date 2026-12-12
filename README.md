@@ -32,6 +32,8 @@ The screenshots come from the real UI (`src/ui.cpp`) rendered with LVGL 8.4 on t
   when it falls, red when a single update falls 0.5 % or more (configurable, can be turned off).
 - **Instant boot:** a splash screen, then amounts right away from the last balances and prices
   saved in flash; charts fill in when they arrive.
+- **Power-aware refresh:** prices every 10 s while on USB power, everything every 5 min on
+  battery (both configurable); plugging in or unplugging switches within ~2 s.
 - **Power off:** hold BOOT ~3 s for deep sleep; press BOOT to wake.
 - **Configurator** (English) with WiFi scan and connection test, address validation with a live
   balance check, live device status, test alert, reboot, power off and factory reset.
@@ -58,14 +60,14 @@ The screenshots come from the real UI (`src/ui.cpp`) rendered with LVGL 8.4 on t
  Configurator (Chrome/Edge)  ──USB──▶  T4-S3
    WiFi + public addresses              ├─ core 1: LVGL UI, serial protocol, BOOT button, alerts
                                         └─ core 0: network task
-                                             ├─ balances every 5 min (configurable)
+                                             ├─ balances every 5 min (configurable; on battery ≥ battery interval)
                                              │    BTC → mempool.space (Esplora API)
                                              │    ETH → ethereum-rpc.publicnode.com
                                              │          one JSON-RPC batch per address:
                                              │          balance + LST balances/rates + Everstake
                                              │    SOL → solana-rpc.publicnode.com
-                                             ├─ prices + FX rate every 60 s (Binance)
-                                             ├─ 1H chart every 60 s, other charts every 15 min
+                                             ├─ prices + FX rate every 10 s on USB / 5 min on battery (Binance)
+                                             ├─ 1H chart with each price round, other charts every 15 min
                                              └─ last balances/prices saved to flash
 ```
 
@@ -157,7 +159,9 @@ desktop Chrome, Edge, Brave or Opera. Keep only **one** configurator tab connect
 
    | Setting | Options |
    |---|---|
-   | Read balances every | 1–60 min (default 5) |
+   | Prices when plugged in (USB) | 10 s (default, as often as possible), 15 s, 30 s, 1, 2 or 5 min |
+   | On battery (prices and balances) | every 1, 2, 5 (default), 10, 15, 30 or 60 min |
+   | Read balances (on USB) every | 1–60 min (default 5) |
    | Orientation | landscape / portrait, USB-C on either side (reboots) |
    | Time zone | for the clock |
    | Price currency | USD, EUR, GBP, ARS, BRL, MXN, COP |
@@ -190,11 +194,11 @@ and *Factory reset*.
   from Binance's rolling-window ticker). It fires again at each further multiple (−5 %, −10 %, …)
   and re-arms once the coin is back above −(N−1) % (−4 % for a 5 % threshold); saving other
   settings doesn't re-trigger it. It never fires on prices restored from flash at boot.
-- **Price flash:** every price update (~60 s) tints each coin's card for ~1.4 s, and the price on
+- **Price flash:** every price update tints each coin's card for ~1.4 s, and the price on
   the detail view: green if it rose, orange if it fell, red if it fell by the red-flash threshold or
   more since the previous update. No flash on the first update after boot.
 - The footer shows how long ago balances were read and when the next read happens.
-- Next to "Valor total", the dashboard counts down to the next price update (~60 s) and the
+- Next to "Valor total", the dashboard counts down to the next price update (10 s on USB, 5 min on battery by default) and the
   next balance read (`Precio 0:42   Saldos 2:52`).
 
 ## Serial protocol (for the configurator or scripts)
@@ -208,7 +212,7 @@ plus `error` (string) when `ok` is false. Lines that don't start with `@CW ` are
 | `hello` | Identify the device | `device` (`"crypto-wallet-leaf"`), `fw`, `mac`, `max_wallets` |
 | `get` | Read the config (secrets omitted) | `config` |
 | `set` | Apply and persist the config (`config` object in the request) | `reboot` (true if rotation or font size changed) |
-| `status` | Live state | `wifi` (`no_config`/`connecting`/`online`/`offline`), `ip`, `rssi`, `balances_age_s`, `prices_age_s`, `next_balances_s`, `total_usd`, `currency`, `fx` (display currency per USD, 0 = not known yet), `currency2`, `fx2`, `assets.{btc,eth,sol}.{price,balance,value_usd,wallets[]}` |
+| `status` | Live state | `wifi` (`no_config`/`connecting`/`online`/`offline`), `ip`, `rssi`, `balances_age_s`, `prices_age_s`, `next_balances_s`, `next_prices_s`, `power` (`usb`/`battery`), `total_usd`, `currency`, `fx` (display currency per USD, 0 = not known yet), `currency2`, `fx2`, `assets.{btc,eth,sol}.{price,balance,value_usd,wallets[]}` |
 | `refresh` | Force a balance fetch | — |
 | `scan` | List WiFi networks | `networks[]` (`ssid`, `rssi`, `secure`) |
 | `wifi_test` | Try `ssid`/`password` without saving (omit `password` to test the stored one for the same SSID), then reconnect to the stored network. Replies when done (≤ ~60 s) | `connected`, then `ip`, `rssi`, `internet` (DNS OK) or `reason` (`no_ap`/`auth`/`timeout`) |
@@ -223,7 +227,9 @@ Config JSON (`config_to_json` / `config_apply_json`, struct `CwConfig` in `src/c
 |---|---|
 | `wifi.ssid`, `wifi.password` | strings (password write-only; `get` returns `has_password`) |
 | `wallets.{btc,eth,sol}[]` | `{address, label}`, up to 4 each |
-| `balance_interval_min` | 1–60 |
+| `balance_interval_min` | 1–60: balances on USB power (default 5) |
+| `price_interval_s` | 10–600: prices on USB power (default 10) |
+| `battery_interval_min` | 1–60: on battery, prices every N min and balances every max(N, `balance_interval_min`) (default 5) |
 | `brightness` | 8–255 |
 | `rotation` | 0–3 |
 | `font_size` | 0–2 |

@@ -14,6 +14,8 @@ static void copy(char *dst, size_t n, const char *src) {
 void config_defaults(CwConfig &c) {
     memset(&c, 0, sizeof c);
     c.balance_interval_min = 5;
+    c.price_interval_s = 10;
+    c.battery_interval_min = 5;
     c.brightness = 200;
     c.rotation = 1;  // landscape, USB-C on the left
     c.font_size = 1;
@@ -35,6 +37,16 @@ int config_total_wallets(const CwConfig &c) {
     int n = 0;
     for (int a = 0; a < ASSET_COUNT; ++a) n += c.wallet_count[a];
     return n;
+}
+
+uint32_t config_price_every_ms(const CwConfig &c, bool on_battery) {
+    return on_battery ? c.battery_interval_min * 60000UL : c.price_interval_s * 1000UL;
+}
+
+uint32_t config_balance_every_ms(const CwConfig &c, bool on_battery) {
+    uint16_t m = c.balance_interval_min;
+    if (on_battery && c.battery_interval_min > m) m = c.battery_interval_min;
+    return m * 60000UL;
 }
 
 static bool valid_url(const char *u) {
@@ -92,6 +104,16 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         int m = in["balance_interval_min"];
         if (m < 1 || m > 60) { snprintf(err, err_len, "balance_interval_min must be 1..60"); return false; }
         c.balance_interval_min = (uint16_t)m;
+    }
+    if (!in["price_interval_s"].isNull()) {
+        int s = in["price_interval_s"].is<int>() ? in["price_interval_s"].as<int>() : -1;
+        if (s < 10 || s > 600) { snprintf(err, err_len, "price_interval_s must be 10..600"); return false; }
+        c.price_interval_s = (uint16_t)s;
+    }
+    if (!in["battery_interval_min"].isNull()) {
+        int m = in["battery_interval_min"].is<int>() ? in["battery_interval_min"].as<int>() : -1;
+        if (m < 1 || m > 60) { snprintf(err, err_len, "battery_interval_min must be 1..60"); return false; }
+        c.battery_interval_min = (uint16_t)m;
     }
     if (in["brightness"].is<int>()) {
         int b = in["brightness"];
@@ -183,6 +205,8 @@ void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets) {
         }
     }
     out["balance_interval_min"] = c.balance_interval_min;
+    out["price_interval_s"] = c.price_interval_s;
+    out["battery_interval_min"] = c.battery_interval_min;
     out["brightness"] = c.brightness;
     out["rotation"] = c.rotation;
     out["font_size"] = c.font_size;
