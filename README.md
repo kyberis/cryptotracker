@@ -198,7 +198,8 @@ and *Factory reset*.
 - Swipe ← → between **Home**, **Detail** and **Allocation**.
 - Tap an asset card to open its detail view. On the detail view, switch BTC/ETH/SOL at the top.
   ETH shows how much of the balance is staked.
-- 1H / 12H / 24H / 7D / 30D change the chart range.
+- 1H / 12H / 24H / 7D / 30D change the chart range (24H by default). The home and detail views each
+  remember the last range you picked, also after a reboot or power off.
 - Long-press the total value to force a balance refresh.
 - **Power:** hold **BOOT** ~3 s to turn it off (deep sleep: screen and WiFi off). Press **BOOT** to
   turn it back on. *Power off* in the configurator does the same.
