@@ -77,6 +77,7 @@ int main(int argc, char **argv) {
     }
     st.assets[1].staked = 3.2;  // sample ETH liquid staking (part of the 8.5)
     st.fx = 1; st.fx_ok = true;
+    st.fx2 = 0.927; st.fx2_ok = true;  // EUR per USD (cfg.currency2 default)
     if (const char *cur = getenv("CW_CUR")) {  // e.g. CW_CUR=ARS:1759.2
         char code[8] = ""; double fx = 1;
         sscanf(cur, "%7[^:]:%lf", code, &fx);
@@ -86,6 +87,7 @@ int main(int argc, char **argv) {
     st.phase = NET_ONLINE;
     st.balances_at_ms = now_ms() - 128000;
     st.next_balances_ms = st.balances_at_ms + 5 * 60000;
+    st.next_prices_ms = now_ms() + 42000;
     st.prices_at_ms = now_ms() - 20000;
 
     if (const char *fs = getenv("CW_FONT")) ui_set_font_size((uint8_t)atoi(fs));  // 0..2
@@ -97,7 +99,12 @@ int main(int argc, char **argv) {
         ui_render(st, cfg);
     } else if (!strcmp(sc, "alert")) {
         ui_render(st, cfg);
-        ui_show_drop_alert(cw::SOL, -7.42, 8000);
+        ui_show_drop_alert(cw::SOL, -7.42, 6, 8000);
+    } else if (!strcmp(sc, "flash")) {
+        ui_render(st, cfg);
+        ui_flash_price(cw::BTC, cw::MOVE_UP);
+        ui_flash_price(cw::ETH, cw::MOVE_DOWN);
+        ui_flash_price(cw::SOL, cw::MOVE_BIG_DOWN);
     } else if (!strcmp(sc, "setup")) {
         CwConfig empty; config_defaults(empty);
         PortfolioState e; memset(&e, 0, sizeof e); e.phase = NET_NO_CONFIG;

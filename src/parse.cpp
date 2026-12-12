@@ -275,4 +275,10 @@ void shorten_address(const char *addr, char *buf, size_t n) {
     snprintf(buf, n, "%.6s...%s", addr, addr + len - 4);
 }
 
+void fmt_countdown(int32_t ms_left, char *buf, size_t n) {
+    if (ms_left <= 0) { snprintf(buf, n, "..."); return; }
+    int32_t s = (ms_left + 999) / 1000;
+    snprintf(buf, n, "%d:%02d", (int)(s / 60), (int)(s % 60));
+}
+
 }  // namespace cw

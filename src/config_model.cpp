@@ -14,10 +14,16 @@ static void copy(char *dst, size_t n, const char *src) {
 void config_defaults(CwConfig &c) {
     memset(&c, 0, sizeof c);
     c.balance_interval_min = 5;
+    c.price_interval_s = 10;
+    c.battery_interval_min = 5;
     c.brightness = 200;
     c.rotation = 1;  // landscape, USB-C on the left
     c.font_size = 1;
+    c.currency2 = EUR;
     c.alert_drop_pct = 5;
+    c.alert_window_h = 6;
+    c.flash_enabled = true;
+    c.flash_red_pct = 0.5f;
     copy(c.tz, sizeof c.tz, "CET-1CEST,M3.5.0,M10.5.0/3");
     c.tls_verify = true;
     copy(c.btc_api, sizeof c.btc_api, "https://mempool.space/api");
@@ -33,8 +39,22 @@ int config_total_wallets(const CwConfig &c) {
     return n;
 }
 
+uint32_t config_price_every_ms(const CwConfig &c, bool on_battery) {
+    return on_battery ? c.battery_interval_min * 60000UL : c.price_interval_s * 1000UL;
+}
+
+uint32_t config_balance_every_ms(const CwConfig &c, bool on_battery) {
+    uint16_t m = c.balance_interval_min;
+    if (on_battery && c.battery_interval_min > m) m = c.battery_interval_min;
+    return m * 60000UL;
+}
+
 static bool valid_url(const char *u) {
     return u && strncmp(u, "https://", 8) == 0 && strlen(u) > 10 && strlen(u) < CW_URL_LEN;
+}
+
+bool config_alert_changed(const CwConfig &a, const CwConfig &b) {
+    return a.alert_drop_pct != b.alert_drop_pct || a.alert_window_h != b.alert_window_h;
 }
 
 bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t err_len) {
@@ -85,6 +105,16 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         if (m < 1 || m > 60) { snprintf(err, err_len, "balance_interval_min must be 1..60"); return false; }
         c.balance_interval_min = (uint16_t)m;
     }
+    if (!in["price_interval_s"].isNull()) {
+        int s = in["price_interval_s"].is<int>() ? in["price_interval_s"].as<int>() : -1;
+        if (s < 10 || s > 600) { snprintf(err, err_len, "price_interval_s must be 10..600"); return false; }
+        c.price_interval_s = (uint16_t)s;
+    }
+    if (!in["battery_interval_min"].isNull()) {
+        int m = in["battery_interval_min"].is<int>() ? in["battery_interval_min"].as<int>() : -1;
+        if (m < 1 || m > 60) { snprintf(err, err_len, "battery_interval_min must be 1..60"); return false; }
+        c.battery_interval_min = (uint16_t)m;
+    }
     if (in["brightness"].is<int>()) {
         int b = in["brightness"];
         if (b < 8 || b > 255) { snprintf(err, err_len, "brightness must be 8..255"); return false; }
@@ -100,10 +130,34 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         if (!fiat_from_code(in["currency"], f)) { snprintf(err, err_len, "unsupported currency"); return false; }
         c.currency = f;
     }
+    if (!in["currency2"].isNull()) {
+        const char *code = in["currency2"].is<const char *>() ? in["currency2"].as<const char *>() : nullptr;
+        Fiat f;
+        if (code && !code[0]) c.currency2 = CW_CURRENCY2_OFF;
+        else if (code && fiat_from_code(code, f)) c.currency2 = f;
+        else { snprintf(err, err_len, "unsupported currency2"); return false; }
+    }
     if (in["alert_drop_pct"].is<int>()) {
         int d = in["alert_drop_pct"];
         if (d < 0 || d > 50) { snprintf(err, err_len, "alert_drop_pct must be 0..50"); return false; }
         c.alert_drop_pct = (uint8_t)d;
+    }
+    if (!in["alert_window_h"].isNull()) {
+        int w = in["alert_window_h"].is<int>() ? in["alert_window_h"].as<int>() : -1;
+        if (w != 1 && w != 2 && w != 4 && w != 6 && w != 12 && w != 24) {
+            snprintf(err, err_len, "alert_window_h must be 1,2,4,6,12 or 24");
+            return false;
+        }
+        c.alert_window_h = (uint8_t)w;
+    }
+    if (!in["flash_enabled"].isNull()) {
+        if (!in["flash_enabled"].is<bool>()) { snprintf(err, err_len, "flash_enabled must be bool"); return false; }
+        c.flash_enabled = in["flash_enabled"];
+    }
+    if (!in["flash_red_pct"].isNull()) {
+        double r = (in["flash_red_pct"].is<float>() || in["flash_red_pct"].is<int>()) ? in["flash_red_pct"].as<double>() : -1;
+        if (r < 0.1 - 1e-9 || r > 10 + 1e-9) { snprintf(err, err_len, "flash_red_pct must be 0.1..10"); return false; }
+        c.flash_red_pct = (float)r;
     }
     if (in["font_size"].is<int>()) {
         int f = in["font_size"];
@@ -151,11 +205,17 @@ void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets) {
         }
     }
     out["balance_interval_min"] = c.balance_interval_min;
+    out["price_interval_s"] = c.price_interval_s;
+    out["battery_interval_min"] = c.battery_interval_min;
     out["brightness"] = c.brightness;
     out["rotation"] = c.rotation;
     out["font_size"] = c.font_size;
     out["alert_drop_pct"] = c.alert_drop_pct;
+    out["alert_window_h"] = c.alert_window_h;
+    out["flash_enabled"] = c.flash_enabled;
+    out["flash_red_pct"] = c.flash_red_pct;
     out["currency"] = fiat_code((Fiat)c.currency);
+    out["currency2"] = c.currency2 < FIAT_COUNT ? fiat_code((Fiat)c.currency2) : "";
     out["tz"] = c.tz;
     out["tls_verify"] = c.tls_verify;
     JsonObject ep = out["endpoints"].to<JsonObject>();

@@ -8,6 +8,7 @@
 #include <esp_sleep.h>
 
 #include "net.h"
+#include "price_signal.h"
 #include "serial_cmd.h"
 #include "storage.h"
 #include "ui.h"
@@ -33,6 +34,9 @@ static int battery_percent(float v) {
 }
 
 static bool needs_setup() { return !config_has_wifi(g_cfg) || config_total_wallets(g_cfg) == 0; }
+
+static int8_t g_alert_level[cw::ASSET_COUNT];
+static CwConfig g_alert_cfg;  // config the alert levels were reached under
 
 static void on_config_saved(bool reboot) {
     g_cfg_changed = true;
@@ -91,7 +95,7 @@ static void on_test_alert() {
     }
     double pct = -(double)(g_cfg.alert_drop_pct ? g_cfg.alert_drop_pct : 5) - 0.4;
     CW_LOG("[ALERT] test %s %.1f%%\n", cw::asset_symbol((cw::Asset)pick), pct);
-    ui_show_drop_alert((cw::Asset)pick, pct, 8000);
+    ui_show_drop_alert((cw::Asset)pick, pct, g_cfg.alert_window_h, 8000);
 }
 
 // The serial command handler and LVGL both run here; 8 KB (default) overflowed on "set".
@@ -107,6 +111,7 @@ void setup() {
     pinMode(BOOT_PIN, INPUT_PULLUP);
 
     storage_load(g_cfg);
+    g_alert_cfg = g_cfg;
 
     // Always the 2.41" RM690B0 path (generic begin() may mis-detect the panel).
     if (!amoled.beginAMOLED_241(true /* disable_sd */, false)) {
@@ -126,6 +131,7 @@ void setup() {
     ui_set_font_size(g_cfg.font_size);
     ui_init(clock_ms);
     ui_set_refresh_cb(on_refresh);
+    net_set_on_battery(!amoled.isVbusIn());
     net_start(g_cfg);
 
     net_snapshot_force(g_state);
@@ -147,10 +153,9 @@ static bool splash_done() {
     return false;
 }
 
-// Price-drop alert. Fires when a held coin's 24h change reaches -N%, -2N%, -3N%...
-// (one alert per level), re-arms once it recovers above -(N-1)%. Only on fresh
-// network prices: values restored from flash at boot never trigger it.
-static int8_t g_alert_level[cw::ASSET_COUNT];
+// Price-drop alert. Fires when a held coin falls N%, 2N%, 3N%... below its high over the
+// last alert_window_h hours (one alert per level), re-arms once it is back above -(N-1)%.
+// Only on fresh network prices: values restored from flash at boot never trigger it.
 static uint32_t g_alert_prices_at = 0;
 static void check_drop_alerts() {
     if (!g_cfg.alert_drop_pct || !g_state.prices_at_ms || g_state.prices_at_ms == g_alert_prices_at) return;
@@ -158,24 +163,44 @@ static void check_drop_alerts() {
     const double step = g_cfg.alert_drop_pct;
     int worst = -1;
     int8_t worst_lvl = 0;
+    double worst_drop = 0;
     for (int a = 0; a < cw::ASSET_COUNT; ++a) {
         const AssetState &as = g_state.assets[a];
-        if (!as.price_ok || g_cfg.wallet_count[a] == 0) continue;
-        if (as.change_pct > -(step - 1)) { g_alert_level[a] = 0; continue; }  // recovered: re-arm
-        int8_t lvl = (int8_t)(-as.change_pct / step);                         // 1 = -N%, 2 = -2N%...
-        if (lvl > g_alert_level[a]) {
-            g_alert_level[a] = lvl;
-            if (lvl > worst_lvl) { worst_lvl = lvl; worst = a; }
-        }
+        if (!as.price_ok || !as.peak_ok || g_cfg.wallet_count[a] == 0) continue;
+        double d = cw::drop_from_peak_pct(as.peak_win, as.price);
+        int8_t lvl = cw::next_alert_level(g_alert_level[a], d, step);
+        if (lvl > g_alert_level[a] && lvl > worst_lvl) { worst_lvl = lvl; worst = a; worst_drop = d; }
+        g_alert_level[a] = lvl;
     }
     if (worst >= 0) {
-        CW_LOG("[ALERT] %s %.2f%% 24h\n", cw::asset_symbol((cw::Asset)worst), g_state.assets[worst].change_pct);
-        ui_show_drop_alert((cw::Asset)worst, g_state.assets[worst].change_pct, 8000);
+        CW_LOG("[ALERT] %s %.2f%% vs %uh high\n", cw::asset_symbol((cw::Asset)worst), worst_drop,
+               (unsigned)g_cfg.alert_window_h);
+        ui_show_drop_alert((cw::Asset)worst, worst_drop, g_cfg.alert_window_h, 8000);
+    }
+}
+
+// Price-update flash: compares each fresh network price with the previous one from the
+// network (never with prices restored from flash, so the first round after boot is silent).
+// Baseline prices for the tile flash: the update ~1 minute before (see cw::flash_due).
+static double g_flash_prev[cw::ASSET_COUNT];
+static uint32_t g_flash_prices_at = 0, g_flash_base_at = 0;
+static void check_price_flash(bool show) {
+    if (!g_state.prices_at_ms || g_state.prices_at_ms == g_flash_prices_at) return;
+    g_flash_prices_at = g_state.prices_at_ms;
+    bool first = !g_flash_base_at;
+    if (!first && !cw::flash_due(g_flash_base_at, g_state.prices_at_ms)) return;
+    g_flash_base_at = g_state.prices_at_ms;
+    for (int a = 0; a < cw::ASSET_COUNT; ++a) {
+        const AssetState &as = g_state.assets[a];
+        if (!as.price_ok) continue;
+        if (show && !first && g_cfg.flash_enabled)
+            ui_flash_price((cw::Asset)a, cw::classify_move(g_flash_prev[a], as.price, g_cfg.flash_red_pct));
+        g_flash_prev[a] = as.price;
     }
 }
 
 void loop() {
-    static uint32_t last_tick = 0, last_batt = 0, last_shift = 0;
+    static uint32_t last_tick = 0, last_batt = 0, last_shift = 0, last_vbus = 0;
     static bool splash = true;
     if (splash && splash_done()) { splash = false; ui_show_splash(false); }
     static int8_t shift = 0;
@@ -193,6 +218,8 @@ void loop() {
             delay(800);
             ESP.restart();
         }
+        if (config_alert_changed(g_alert_cfg, g_cfg)) memset(g_alert_level, 0, sizeof g_alert_level);  // new threshold/window
+        g_alert_cfg = g_cfg;
         amoled.setBrightness(g_cfg.brightness);
         net_update_config(g_cfg);
         ui_show_setup(needs_setup(), g_device_id);
@@ -203,9 +230,17 @@ void loop() {
     if (net_snapshot(g_state, g_version)) {
         g_version = g_state.version;
         ui_render(g_state, g_cfg);
+        check_price_flash(!splash);
         if (!splash) check_drop_alerts();
     }
 
+    // Power source: checked often so plugging in speeds prices up within seconds.
+    if (now - last_vbus >= 2000) {
+        last_vbus = now;
+        bool vbus = amoled.isVbusIn();
+        if (vbus == net_on_battery()) last_batt = 0;  // source changed: refresh the battery icon now
+        net_set_on_battery(!vbus);
+    }
     if (now - last_batt > 30000 || !last_batt) {
         last_batt = now;
         float v = amoled.getBattVoltage() / 1000.0f;

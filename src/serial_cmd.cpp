@@ -45,9 +45,14 @@ static void fill_status(JsonObject o) {
     o["balances_age_s"] = st.balances_at_ms ? (long)((now - st.balances_at_ms) / 1000) : -1;
     o["prices_age_s"] = st.prices_at_ms ? (long)((now - st.prices_at_ms) / 1000) : -1;
     o["next_balances_s"] = st.balances_at_ms ? (long)((int32_t)(st.next_balances_ms - now) / 1000) : -1;
+    o["next_prices_s"] = st.next_prices_ms ? (long)((int32_t)(st.next_prices_ms - now) / 1000) : -1;
+    o["power"] = net_on_battery() ? "battery" : "usb";
     o["total_usd"] = portfolio_total(st);
     o["currency"] = cw::fiat_code((cw::Fiat)s_h.cfg->currency);
     o["fx"] = st.fx_ok ? st.fx : 0;  // 0 = rate not known yet
+    uint8_t c2 = s_h.cfg->currency2;
+    o["currency2"] = c2 < cw::FIAT_COUNT ? cw::fiat_code((cw::Fiat)c2) : "";
+    o["fx2"] = st.fx2_ok ? st.fx2 : 0;
     static const char *K[] = {"btc", "eth", "sol"};
     JsonObject as = o["assets"].to<JsonObject>();
     for (int a = 0; a < cw::ASSET_COUNT; ++a) {
