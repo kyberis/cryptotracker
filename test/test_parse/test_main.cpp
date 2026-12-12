@@ -132,6 +132,16 @@ static void test_fiat() {
     TEST_ASSERT_FALSE(parse_binance_price(R"({"code":-1121,"msg":"Invalid symbol."})", p));
 }
 
+static void test_countdown() {
+    char b[16];
+    fmt_countdown(42000, b, sizeof b);  TEST_ASSERT_EQUAL_STRING("0:42", b);
+    fmt_countdown(41200, b, sizeof b);  TEST_ASSERT_EQUAL_STRING("0:42", b);  // rounds up: never shows 0:00 early
+    fmt_countdown(172000, b, sizeof b); TEST_ASSERT_EQUAL_STRING("2:52", b);
+    fmt_countdown(3600000, b, sizeof b); TEST_ASSERT_EQUAL_STRING("60:00", b);
+    fmt_countdown(0, b, sizeof b);      TEST_ASSERT_EQUAL_STRING("...", b);  // due / fetching
+    fmt_countdown(-47000, b, sizeof b); TEST_ASSERT_EQUAL_STRING("...", b);
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_wei);
@@ -144,5 +154,6 @@ int main(int, char **) {
     RUN_TEST(test_tickers);
     RUN_TEST(test_addresses);
     RUN_TEST(test_format);
+    RUN_TEST(test_countdown);
     return UNITY_END();
 }

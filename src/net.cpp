@@ -530,6 +530,7 @@ static void net_task(void *) {
         {
             Lock l;
             s_state.next_balances_ms = last_balances + bal_every;
+            s_state.next_prices_ms = last_prices + PRICE_EVERY_MS;
             if (s_state.fetching) { s_state.fetching = false; publish(); }
         }
         vTaskDelay(pdMS_TO_TICKS(250));

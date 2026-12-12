@@ -37,7 +37,7 @@ static Header s_hdr[3];
 static lv_obj_t *s_tv, *s_footer[3];
 
 // dashboard
-static lv_obj_t *d_total_title, *d_total, *d_total2, *d_pill, *d_pill_lbl, *d_chart, *d_max, *d_min, *d_alloc[ASSET_COUNT], *d_range;
+static lv_obj_t *d_total_title, *d_next, *d_total, *d_total2, *d_pill, *d_pill_lbl, *d_chart, *d_max, *d_min, *d_alloc[ASSET_COUNT], *d_range;
 static lv_chart_series_t *d_ser;
 struct Tile { lv_obj_t *card, *pct, *value, *amount, *chg; };
 static Tile d_tiles[ASSET_COUNT];
@@ -410,7 +410,14 @@ static const char *ASSET_MAP[] = {"BTC", "ETH", "SOL", ""};
 static void build_dashboard(lv_obj_t *t) {
     s_hdr[0] = make_header(t, "CRYPTO WALLET");
     spacer(t, 8);
-    d_total_title = label(t, FS(14), C_TX2, "Valor total (USD)");
+    // Title row: "Valor total (USD)" on the left, next-refresh countdowns on the right.
+    lv_obj_t *hr = box(t);
+    lv_obj_set_size(hr, lv_pct(100), lv_font_get_line_height(FS(14)));
+    d_total_title = label(hr, FS(14), C_TX2, "Valor total (USD)");
+    lv_obj_align(d_total_title, LV_ALIGN_LEFT_MID, 0, 0);
+    d_next = label(hr, FS(14), C_TX2, "");
+    lv_label_set_recolor(d_next, true);
+    lv_obj_align(d_next, LV_ALIGN_RIGHT_MID, 0, 0);
     // Total in the display currency, and the same total small in the second currency.
     lv_obj_t *tr = flex(t, LV_FLEX_FLOW_ROW, 14);
     lv_obj_set_flex_align(tr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
@@ -1050,6 +1057,22 @@ void ui_tick() {
         else snprintf(foot, sizeof foot, "Saldos %s", ago);
     } else snprintf(foot, sizeof foot, "Esperando datos...");
     for (int i = 0; i < 3; ++i) lv_label_set_text(s_footer[i], foot);
+
+    // Dashboard: time to the next price round and the next balance round (white values).
+    char nx[96] = "";
+    if (s_st.phase == NET_ONLINE) {
+        char pc[12], bc[12];
+        if (s_st.next_prices_ms) {
+            fmt_countdown((int32_t)(s_st.next_prices_ms - now), pc, sizeof pc);
+            snprintf(nx, sizeof nx, LV_SYMBOL_REFRESH "  Precio #f1f5f9 %s#", pc);
+        }
+        if (s_st.next_prices_ms && s_st.balances_at_ms && config_total_wallets(s_cfg) > 0) {
+            fmt_countdown(s_st.fetching ? 0 : (int32_t)(s_st.next_balances_ms - now), bc, sizeof bc);
+            size_t l = strlen(nx);
+            snprintf(nx + l, sizeof nx - l, "   Saldos #f1f5f9 %s#", bc);
+        }
+    }
+    lv_label_set_text(d_next, nx);
 
     if (s_alert_until && (int32_t)(now - s_alert_until) > 0) alert_tap_cb(nullptr);
     if (s_toast_until && (int32_t)(now - s_toast_until) > 0) {

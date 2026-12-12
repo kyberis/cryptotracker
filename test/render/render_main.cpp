@@ -87,6 +87,7 @@ int main(int argc, char **argv) {
     st.phase = NET_ONLINE;
     st.balances_at_ms = now_ms() - 128000;
     st.next_balances_ms = st.balances_at_ms + 5 * 60000;
+    st.next_prices_ms = now_ms() + 42000;
     st.prices_at_ms = now_ms() - 20000;
 
     if (const char *fs = getenv("CW_FONT")) ui_set_font_size((uint8_t)atoi(fs));  // 0..2

@@ -61,6 +61,8 @@ void fmt_usd(double v, int decimals, char *buf, size_t n);
 void fmt_amount(double v, char *buf, size_t n);
 // -1.454 -> "-1.45%", 2 -> "+2.00%"
 void fmt_pct(double v, char *buf, size_t n);
+// Time left until a refresh: 42000 -> "0:42" (seconds rounded up), <= 0 -> "..." (due now)
+void fmt_countdown(int32_t ms_left, char *buf, size_t n);
 // "bc1qxy2kgdygjrsqtzq2n0yrf2493p83kkfjhx0wlh" -> "bc1qxy…0wlh"
 void shorten_address(const char *addr, char *buf, size_t n);
 

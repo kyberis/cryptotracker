@@ -43,6 +43,7 @@ struct PortfolioState {
     double fx2;                // second currency (cfg.currency2) per USD (valid when fx2_ok)
     bool fx2_ok;
     uint32_t next_balances_ms; // millis() when the next balance round is due
+    uint32_t next_prices_ms;   // millis() when the next price round is due (0 = unknown)
     bool fetching;
     uint32_t version;
 };
