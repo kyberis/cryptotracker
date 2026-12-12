@@ -180,6 +180,19 @@
         </select>
       </div>
       <div>
+        <label for="currency2">Second currency (small, next to total)</label>
+        <select id="currency2">
+          <option value="">Off</option>
+          <option value="USD">US dollar (USD)</option>
+          <option value="EUR">Euro (EUR)</option>
+          <option value="GBP">British pound (GBP)</option>
+          <option value="ARS">Argentine peso (ARS)</option>
+          <option value="BRL">Brazilian real (BRL)</option>
+          <option value="MXN">Mexican peso (MXN)</option>
+          <option value="COP">Colombian peso (COP)</option>
+        </select>
+      </div>
+      <div>
         <label for="alertDrop">Price-drop alert</label>
         <select id="alertDrop">
           <option value="0">Off</option>
@@ -515,6 +528,7 @@ function fillForm(cfg) {
   $('rotation').value = String(cfg.rotation);
   $('fontSize').value = String(cfg.font_size ?? 1);
   $('currency').value = cfg.currency || 'USD';
+  $('currency2').value = cfg.currency2 ?? 'EUR';
   $('alertDrop').value = String(cfg.alert_drop_pct ?? 5);
   if (!$('alertDrop').value) $('alertDrop').add(new Option(`-${cfg.alert_drop_pct}% or more`, cfg.alert_drop_pct, true, true));
   $('alertWindow').value = String(cfg.alert_window_h ?? 6);
@@ -559,6 +573,7 @@ async function save() {
     rotation: +$('rotation').value,
     font_size: +$('fontSize').value,
     currency: $('currency').value,
+    currency2: $('currency2').value,
     alert_drop_pct: +$('alertDrop').value,
     alert_window_h: +$('alertWindow').value,
     flash_enabled: $('flashEnabled').checked,
