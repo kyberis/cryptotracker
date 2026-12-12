@@ -24,6 +24,8 @@ void config_defaults(CwConfig &c) {
     c.alert_window_h = 6;
     c.flash_enabled = true;
     c.flash_red_pct = 0.5f;
+    c.lock_rssi = -85;
+    c.lock_show_prices = true;
     copy(c.tz, sizeof c.tz, "CET-1CEST,M3.5.0,M10.5.0/3");
     c.tls_verify = true;
     copy(c.btc_api, sizeof c.btc_api, "https://mempool.space/api");
@@ -159,6 +161,16 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         if (r < 0.1 - 1e-9 || r > 10 + 1e-9) { snprintf(err, err_len, "flash_red_pct must be 0.1..10"); return false; }
         c.flash_red_pct = (float)r;
     }
+    for (const char *k : {"lock_enabled", "lock_show_prices"}) {
+        if (!in[k].isNull() && !in[k].is<bool>()) { snprintf(err, err_len, "%s must be bool", k); return false; }
+    }
+    if (!in["lock_rssi"].isNull()) {
+        int r = in["lock_rssi"].is<int>() ? in["lock_rssi"].as<int>() : 0;
+        if (r < -100 || r > -60) { snprintf(err, err_len, "lock_rssi must be -100..-60"); return false; }
+        c.lock_rssi = (int8_t)r;
+    }
+    if (!in["lock_enabled"].isNull()) c.lock_enabled = in["lock_enabled"];
+    if (!in["lock_show_prices"].isNull()) c.lock_show_prices = in["lock_show_prices"];
     if (in["font_size"].is<int>()) {
         int f = in["font_size"];
         if (f < 0 || f > 2) { snprintf(err, err_len, "font_size must be 0..2"); return false; }
@@ -213,6 +225,9 @@ void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets) {
     out["alert_drop_pct"] = c.alert_drop_pct;
     out["alert_window_h"] = c.alert_window_h;
     out["flash_enabled"] = c.flash_enabled;
+    out["lock_enabled"] = c.lock_enabled;
+    out["lock_rssi"] = c.lock_rssi;
+    out["lock_show_prices"] = c.lock_show_prices;
     out["flash_red_pct"] = c.flash_red_pct;
     out["currency"] = fiat_code((Fiat)c.currency);
     out["currency2"] = c.currency2 < FIAT_COUNT ? fiat_code((Fiat)c.currency2) : "";

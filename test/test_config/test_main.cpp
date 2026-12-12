@@ -206,6 +206,31 @@ static void test_refresh_intervals() {
     TEST_ASSERT_EQUAL(2, out["battery_interval_min"].as<int>());
 }
 
+static void test_lock_settings() {
+    CwConfig c; config_defaults(c);
+    TEST_ASSERT_FALSE(c.lock_enabled);
+    TEST_ASSERT_EQUAL(-85, c.lock_rssi);
+    TEST_ASSERT_TRUE(c.lock_show_prices);
+    char err[96];
+    JsonDocument in;
+    deserializeJson(in, R"({"lock_enabled":true,"lock_rssi":-75,"lock_show_prices":false})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    JsonDocument out;
+    config_to_json(c, out.to<JsonObject>(), false);
+    TEST_ASSERT_TRUE(out["lock_enabled"].as<bool>());
+    TEST_ASSERT_EQUAL(-75, out["lock_rssi"].as<int>());
+    TEST_ASSERT_FALSE(out["lock_show_prices"].as<bool>());
+    const char *bad[] = {R"({"lock_rssi":-59})", R"({"lock_rssi":-101})", R"({"lock_rssi":"x"})",
+                         R"({"lock_enabled":1})", R"({"lock_show_prices":"yes"})"};
+    for (const char *b : bad) {
+        deserializeJson(in, b);
+        TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    }
+    TEST_ASSERT_TRUE(c.lock_enabled);
+    TEST_ASSERT_EQUAL(-75, c.lock_rssi);
+    TEST_ASSERT_FALSE(c.lock_show_prices);
+}
+
 static void test_currency() {
     CwConfig c; config_defaults(c);
     TEST_ASSERT_EQUAL(cw::USD, c.currency);
@@ -233,6 +258,7 @@ int main(int, char **) {
     RUN_TEST(test_alert_settings_changed);
     RUN_TEST(test_flash);
     RUN_TEST(test_refresh_intervals);
+    RUN_TEST(test_lock_settings);
     RUN_TEST(test_sol_rpc_migration);
     return UNITY_END();
 }

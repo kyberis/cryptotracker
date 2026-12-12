@@ -26,7 +26,8 @@ static PortfolioState s_state;      // guarded by s_mtx
 static CwConfig s_cfg;              // guarded by s_mtx
 static volatile bool s_cfg_dirty = false;
 static volatile bool s_refresh = false;
-static volatile bool s_on_battery = false;  // set by the UI loop from the PMU (VBUS absent)
+static volatile bool s_on_battery = false;
+static volatile bool s_private = false;  // proximity lock engaged: keep the portfolio out of logs  // set by the UI loop from the PMU (VBUS absent)
 
 // Wi-Fi test request/result, guarded by s_mtx.
 static bool s_test_pending = false, s_test_running = false, s_test_done = false;
@@ -254,8 +255,11 @@ static void round_balances(const CwConfig &cfg) {
             double bal = 0, staked = 0;
             char err[40];
             bool ok = fetch_balance((Asset)a, cfg.wallets[a][i].address, cfg, bal, staked, err, sizeof err);
-            CW_LOG("[BAL] %s #%d %s -> %s %.8f (staked %.8f) %s\n", asset_symbol((Asset)a), i,
-                          cfg.wallets[a][i].address, ok ? "OK" : "FAIL", bal, staked, err);
+            if (s_private)  // proximity lock engaged: no addresses or amounts on the serial log
+                CW_LOG("[BAL] %s #%d -> %s %s\n", asset_symbol((Asset)a), i, ok ? "OK" : "FAIL", err);
+            else
+                CW_LOG("[BAL] %s #%d %s -> %s %.8f (staked %.8f) %s\n", asset_symbol((Asset)a), i,
+                       cfg.wallets[a][i].address, ok ? "OK" : "FAIL", bal, staked, err);
             Lock l;
             WalletState &w = s_state.assets[a].wallets[i];
             w.ok = ok;
@@ -575,6 +579,8 @@ void net_set_on_battery(bool on_battery) {
 }
 
 bool net_on_battery() { return s_on_battery; }
+
+void net_set_private(bool on) { s_private = on; }
 
 bool net_snapshot(PortfolioState &out, uint32_t known_version) {
     Lock l;

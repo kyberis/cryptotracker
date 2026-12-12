@@ -7,6 +7,8 @@
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
 
+#include "ble_key.h"
+#include "lock_model.h"
 #include "net.h"
 #include "price_signal.h"
 #include "serial_cmd.h"
@@ -44,6 +46,13 @@ static void on_config_saved(bool reboot) {
 }
 
 static void on_refresh() { net_request_refresh(); }
+
+// Proximity lock: engaged when enabled and the paired iPhone is away.
+static cw::ProximityLock g_lock;
+static bool g_on_battery = false;
+// A paired key is required too: without one the lock could never open.
+static bool is_locked() { return g_cfg.lock_enabled && ble_key_paired() && g_lock.locked(); }
+static int8_t key_rssi() { return g_lock.avg_rssi(); }
 
 // ── power off (deep sleep) ──────────────────────────────────────────────────
 // BOOT (GPIO0) held ~3 s or the configurator's "Power off": screen + Wi-Fi off, chip in
@@ -127,12 +136,19 @@ void setup() {
     WiFi.macAddress(mac);
     snprintf(g_device_id, sizeof g_device_id, "CW-%02X%02X", mac[4], mac[5]);
 
-    serial_cmd_init({&g_cfg, on_config_saved, on_refresh, on_test_alert, on_power_off});
+    serial_cmd_init({&g_cfg, on_config_saved, on_refresh, on_test_alert, on_power_off, is_locked, key_rssi});
     ui_set_font_size(g_cfg.font_size);
+    uint8_t range_dash, range_det;
+    storage_load_ranges(range_dash, range_det);
+    ui_set_ranges(range_dash, range_det, storage_save_ranges);
     ui_init(clock_ms);
     ui_set_refresh_cb(on_refresh);
     net_set_on_battery(!amoled.isVbusIn());
     net_start(g_cfg);
+    ble_key_set_battery(!amoled.isVbusIn());
+    ble_key_start();
+    g_lock.reset(millis());
+    ui_show_lock(is_locked(), g_cfg.lock_show_prices);  // before the splash hides: never flash amounts
 
     net_snapshot_force(g_state);
     g_version = g_state.version;
@@ -157,7 +173,7 @@ static bool splash_done() {
 // last alert_window_h hours (one alert per level), re-arms once it is back above -(N-1)%.
 // Only on fresh network prices: values restored from flash at boot never trigger it.
 static uint32_t g_alert_prices_at = 0;
-static void check_drop_alerts() {
+static void check_drop_alerts(bool show) {
     if (!g_cfg.alert_drop_pct || !g_state.prices_at_ms || g_state.prices_at_ms == g_alert_prices_at) return;
     g_alert_prices_at = g_state.prices_at_ms;
     const double step = g_cfg.alert_drop_pct;
@@ -172,7 +188,7 @@ static void check_drop_alerts() {
         if (lvl > g_alert_level[a] && lvl > worst_lvl) { worst_lvl = lvl; worst = a; worst_drop = d; }
         g_alert_level[a] = lvl;
     }
-    if (worst >= 0) {
+    if (worst >= 0 && show) {
         CW_LOG("[ALERT] %s %.2f%% vs %uh high\n", cw::asset_symbol((cw::Asset)worst), worst_drop,
                (unsigned)g_cfg.alert_window_h);
         ui_show_drop_alert((cw::Asset)worst, worst_drop, g_cfg.alert_window_h, 8000);
@@ -207,6 +223,19 @@ void loop() {
     uint32_t now = millis();
 
     serial_cmd_poll();
+    ble_key_poll();
+    for (KeySighting k; ble_key_pop(k);) g_lock.sighting(k.ms, k.rssi);
+    g_lock.update(millis(), cw::lock_params(g_cfg.lock_rssi, g_on_battery));
+    {
+        static int8_t shown = -1;  // -1 unknown, else locked | show_prices << 1
+        int8_t want = (int8_t)(is_locked() | (g_cfg.lock_show_prices << 1));
+        net_set_private(want & 1);
+        if (want != shown) {
+            if (shown >= 0 && (want & 1) != (shown & 1)) CW_LOG("[LOCK] %s\n", want & 1 ? "locked" : "unlocked");
+            shown = want;
+            ui_show_lock(want & 1, want & 2);
+        }
+    }
     poll_boot_button();
     if (g_power_off) power_off();
 
@@ -230,8 +259,9 @@ void loop() {
     if (net_snapshot(g_state, g_version)) {
         g_version = g_state.version;
         ui_render(g_state, g_cfg);
-        check_price_flash(!splash);
-        if (!splash) check_drop_alerts();
+        // While locked the baselines keep moving (no stale alert on unlock) but nothing is shown.
+        check_price_flash(!splash && !is_locked());
+        if (!splash) check_drop_alerts(!is_locked());
     }
 
     // Power source: checked often so plugging in speeds prices up within seconds.
@@ -240,6 +270,8 @@ void loop() {
         bool vbus = amoled.isVbusIn();
         if (vbus == net_on_battery()) last_batt = 0;  // source changed: refresh the battery icon now
         net_set_on_battery(!vbus);
+        ble_key_set_battery(!vbus);
+        g_on_battery = !vbus;
     }
     if (now - last_batt > 30000 || !last_batt) {
         last_batt = now;

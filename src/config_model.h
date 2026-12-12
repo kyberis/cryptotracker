@@ -35,6 +35,9 @@ struct CwConfig {
     uint8_t alert_window_h;         // 1, 2, 4, 6 (default), 12 or 24
     bool flash_enabled;             // subtle tile flash on each price update (default on)
     float flash_red_pct;            // a single update falling this % or more flashes red (0.1..10, default 0.5)
+    bool lock_enabled;              // hide the portfolio while the paired iPhone is away (default off)
+    int8_t lock_rssi;               // dBm the averaged iPhone signal must reach to count as near (-100..-60, default -85 ~10 m)
+    bool lock_show_prices;          // lock screen lists market prices (default on)
     char tz[48];                    // POSIX TZ string for the clock
     bool tls_verify;                // verify HTTPS certificates (default on)
     char btc_api[CW_URL_LEN];       // esplora-compatible base URL

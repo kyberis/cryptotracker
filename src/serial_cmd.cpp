@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 
+#include "ble_key.h"
 #include "net.h"
 #include "storage.h"
 
@@ -32,6 +33,32 @@ static void reply(JsonDocument &doc) {
     serial_unlock();
 }
 
+static bool locked() { return s_h.is_locked && s_h.is_locked(); }
+
+static bool key_seen_recently() {
+    int8_t rssi;
+    uint32_t age;
+    return ble_key_last(rssi, age) && age < 10000;
+}
+
+static void fill_lock(JsonObject o) {
+    o["lock"] = !s_h.cfg->lock_enabled ? "off" : locked() ? "locked" : "unlocked";
+    o["key_rssi"] = s_h.key_rssi ? s_h.key_rssi() : 0;
+    o["key_paired"] = ble_key_paired();
+}
+
+// While locked: connection and lock state only, no amounts or addresses.
+static void fill_status_locked(JsonObject o) {
+    static const char *PH[] = {"no_config", "connecting", "online", "offline"};
+    static PortfolioState st;
+    net_snapshot_force(st);
+    o["wifi"] = PH[st.phase];
+    o["ip"] = st.ip;
+    o["rssi"] = st.rssi;
+    o["power"] = net_on_battery() ? "battery" : "usb";
+    fill_lock(o);
+}
+
 static void fill_status(JsonObject o) {
     // static: PortfolioState holds every chart series (KBs) and the loop task stack is small.
     // Only ever called from the loop task, so no reentrancy.
@@ -47,6 +74,7 @@ static void fill_status(JsonObject o) {
     o["next_balances_s"] = st.balances_at_ms ? (long)((int32_t)(st.next_balances_ms - now) / 1000) : -1;
     o["next_prices_s"] = st.next_prices_ms ? (long)((int32_t)(st.next_prices_ms - now) / 1000) : -1;
     o["power"] = net_on_battery() ? "battery" : "usb";
+    fill_lock(o);
     o["total_usd"] = portfolio_total(st);
     o["currency"] = cw::fiat_code((cw::Fiat)s_h.cfg->currency);
     o["fx"] = st.fx_ok ? st.fx : 0;  // 0 = rate not known yet
@@ -84,6 +112,16 @@ static void handle(const char *line) {
     const char *cmd = req["cmd"] | "";
     res["cmd"] = cmd;
 
+    static const char *OPEN_WHEN_LOCKED[] = {"hello", "status", "key_status", "reboot", "power_off", "factory_reset"};
+    bool open = false;
+    for (const char *c : OPEN_WHEN_LOCKED) open |= !strcmp(cmd, c);
+    if (!open && locked()) {
+        res["ok"] = false;
+        res["error"] = "locked";
+        reply(res);
+        return;
+    }
+
     if (!strcmp(cmd, "hello")) {
         res["ok"] = true;
         res["device"] = "crypto-wallet-leaf";
@@ -100,6 +138,12 @@ static void handle(const char *line) {
         if (!config_apply_json(next, req["config"].as<JsonVariantConst>(), err, sizeof err)) {
             res["ok"] = false;
             res["error"] = err;
+        } else if (next.lock_enabled && !ble_key_paired()) {
+            res["ok"] = false;
+            res["error"] = "pair your iPhone first";
+        } else if (next.lock_enabled && !s_h.cfg->lock_enabled && !key_seen_recently()) {
+            res["ok"] = false;  // turning it on with the phone out of range would lock right away
+            res["error"] = "bring your iPhone near the device first";
         } else if (!storage_save(next)) {
             res["ok"] = false;
             res["error"] = "could not write flash";
@@ -115,7 +159,8 @@ static void handle(const char *line) {
         }
     } else if (!strcmp(cmd, "status")) {
         res["ok"] = true;
-        fill_status(res["status"].to<JsonObject>());
+        if (locked()) fill_status_locked(res["status"].to<JsonObject>());
+        else fill_status(res["status"].to<JsonObject>());
     } else if (!strcmp(cmd, "refresh")) {
         if (s_h.on_refresh) s_h.on_refresh();
         res["ok"] = true;
@@ -167,6 +212,36 @@ static void handle(const char *line) {
         } else {
             return;  // reply sent from serial_cmd_poll() when the net task finishes
         }
+    } else if (!strcmp(cmd, "key_enroll")) {
+        res["ok"] = ble_key_enroll_start(120000);
+        if (!res["ok"]) res["error"] = "enrollment already running";
+    } else if (!strcmp(cmd, "key_status")) {
+        static const char *E[] = {"idle", "waiting", "done", "failed"};
+        res["ok"] = true;
+        res["paired"] = ble_key_paired();
+        res["enroll"] = E[ble_key_enroll_state()];
+        int8_t rssi; uint32_t age;
+        bool seen = ble_key_last(rssi, age);
+        res["last_rssi"] = seen ? rssi : 0;
+        res["last_age_ms"] = seen ? (long)age : -1;
+        uint32_t adv, rpa; bool scanning;
+        ble_key_counters(adv, rpa, scanning);
+        res["scanning"] = scanning;
+        res["adv_seen"] = adv;
+        res["rpa_seen"] = rpa;
+    } else if (!strcmp(cmd, "key_forget")) {
+        ble_key_forget();
+        res["ok"] = true;
+        if (s_h.cfg->lock_enabled) {  // without a key the lock could never open
+            s_h.cfg->lock_enabled = false;
+            storage_save(*s_h.cfg);
+            reply(res);
+            if (s_h.on_config_saved) s_h.on_config_saved(false);
+            return;
+        }
+    } else if (!strcmp(cmd, "key_log")) {
+        ble_key_set_log(req["on"] | false);
+        res["ok"] = true;
     } else if (!strcmp(cmd, "reboot")) {
         res["ok"] = true;
         reply(res);
@@ -174,6 +249,7 @@ static void handle(const char *line) {
         delay(200);
         ESP.restart();
     } else if (!strcmp(cmd, "factory_reset")) {
+        ble_key_forget();
         storage_erase();
         res["ok"] = true;
         reply(res);

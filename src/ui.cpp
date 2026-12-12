@@ -28,7 +28,8 @@ static lv_coord_t W, H;
 static PortfolioState s_st;
 static CwConfig s_cfg;
 static bool s_have_state = false;
-static ChartRange s_dash_range = RANGE_7D, s_det_range = RANGE_7D;
+static ChartRange s_dash_range = RANGE_24H, s_det_range = RANGE_24H;  // default 24H; the last choice is restored
+static void (*s_range_cb)(uint8_t dash, uint8_t detail);
 static Asset s_det_asset = BTC;
 
 // ── widgets ─────────────────────────────────────────────────────────────────
@@ -50,6 +51,7 @@ static lv_obj_t *p_arc[ASSET_COUNT], *p_total, *p_total_chg, *p_leg_name[ASSET_C
     *p_leg_val[ASSET_COUNT], *p_wallet_lbl[ASSET_COUNT];
 // overlays
 static lv_obj_t *s_setup, *s_setup_id, *s_toast, *s_splash, *s_alert, *s_alert_coin, *s_alert_pct, *s_alert_price;
+static lv_obj_t *s_lock, *s_lock_prices, *s_lock_row[ASSET_COUNT];
 static uint32_t s_alert_until = 0;
 static uint32_t s_toast_until = 0;
 static int s_batt_pct = -1;
@@ -96,6 +98,12 @@ static void money(double usd, int decimals, char *b, size_t n, bool with_prefix 
     if (decimals < 0) decimals = fabs(v) < 100 ? 2 : 0;
     if (fabs(v) >= 100000) decimals = 0;  // cents are noise at this size (ARS/COP) and cost width
     fmt_money(v, decimals, with_prefix ? fiat_prefix(f) : "", b, n);
+}
+
+void ui_set_ranges(uint8_t dash, uint8_t detail, void (*on_change)(uint8_t dash, uint8_t detail)) {
+    if (dash < RANGE_COUNT) s_dash_range = (ChartRange)dash;
+    if (detail < RANGE_COUNT) s_det_range = (ChartRange)detail;
+    s_range_cb = on_change;
 }
 
 void ui_set_font_size(uint8_t level) {
@@ -383,11 +391,11 @@ static void render_detail();
 
 static void on_dash_range(lv_event_t *e) {
     uint16_t id = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
-    if (id < RANGE_COUNT) { s_dash_range = (ChartRange)id; render_dashboard(); }
+    if (id < RANGE_COUNT) { s_dash_range = (ChartRange)id; render_dashboard(); if (s_range_cb) s_range_cb(s_dash_range, s_det_range); }
 }
 static void on_det_range(lv_event_t *e) {
     uint16_t id = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
-    if (id < RANGE_COUNT) { s_det_range = (ChartRange)id; render_detail(); }
+    if (id < RANGE_COUNT) { s_det_range = (ChartRange)id; render_detail(); if (s_range_cb) s_range_cb(s_dash_range, s_det_range); }
 }
 static void on_det_asset(lv_event_t *e) {
     uint16_t id = lv_btnmatrix_get_selected_btn(lv_event_get_target(e));
@@ -724,6 +732,64 @@ static void build_splash() {
     lv_obj_align(sp, LV_ALIGN_BOTTOM_MID, 0, s_landscape ? -30 : -48);
 }
 
+// Proximity lock: covers everything (and swallows touches) while the owner's iPhone is away.
+// Optionally lists the market prices, which say nothing about the holdings.
+static void build_lock() {
+    s_lock = box(lv_scr_act());
+    lv_obj_set_size(s_lock, W, H);
+    lv_obj_set_style_bg_opa(s_lock, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_lock, lv_color_hex(C_BG), 0);
+    lv_obj_add_flag(s_lock, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_flex_flow(s_lock, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_lock, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(s_lock, 8, 0);
+
+    // Padlock: a ring for the shackle, half hidden behind the body.
+    lv_obj_t *pad = box(s_lock);
+    lv_obj_set_size(pad, 76, 88);
+    lv_obj_t *shackle = box(pad);
+    lv_obj_set_size(shackle, 50, 64);
+    lv_obj_set_style_radius(shackle, 25, 0);
+    lv_obj_set_style_border_width(shackle, 8, 0);
+    lv_obj_set_style_border_color(shackle, lv_color_hex(C_TX2), 0);
+    lv_obj_align(shackle, LV_ALIGN_TOP_MID, 0, 0);
+    lv_obj_t *body = box(pad);
+    lv_obj_set_size(body, 76, 54);
+    lv_obj_set_style_radius(body, 10, 0);
+    lv_obj_set_style_bg_opa(body, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(body, lv_color_hex(C_TX2), 0);
+    lv_obj_align(body, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_t *hole = box(body);
+    lv_obj_set_size(hole, 12, 20);
+    lv_obj_set_style_radius(hole, 6, 0);
+    lv_obj_set_style_bg_opa(hole, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(hole, lv_color_hex(C_BG), 0);
+    lv_obj_center(hole);
+
+    lv_obj_t *t = label(s_lock, FS(32), C_TX, "Bloqueado");
+    lv_obj_set_style_pad_top(t, 8, 0);
+    label(s_lock, FS(16), C_TX2, "Acerca tu iPhone para ver el portafolio");
+
+    s_lock_prices = flex(s_lock, LV_FLEX_FLOW_COLUMN, 6);
+    lv_obj_set_style_pad_top(s_lock_prices, 18, 0);
+    lv_obj_set_flex_align(s_lock_prices, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    for (int a = 0; a < ASSET_COUNT; ++a) {
+        s_lock_row[a] = label(s_lock_prices, FS(20), C_TX, "");
+        lv_label_set_recolor(s_lock_row[a], true);
+    }
+    lv_obj_add_flag(s_lock, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void render_lock() {
+    for (int a = 0; a < ASSET_COUNT; ++a) {
+        const AssetState &as = s_st.assets[a];
+        char p[32] = "--", c[24] = "";
+        if (as.price_ok) { money(as.price, 2, p, sizeof p); fmt_pct(as.change_pct, c, sizeof c); }
+        lv_label_set_text_fmt(s_lock_row[a], "#%06lx %s#   %s   #%06lx %s#", (unsigned long)ASSET_COL[a],
+                              asset_symbol((Asset)a), p, (unsigned long)(as.change_pct >= 0 ? C_UP : C_DN), c);
+    }
+}
+
 // Price-update flash: one low-intensity fade, no repeat.
 #define C_FLASH_DN 0xfb923c
 static const int32_t FLASH_PEAK_OPA = 56;   // ~22 % of the flash color at the start
@@ -811,6 +877,7 @@ void ui_init(ui_clock_fn now_ms) {
     lv_obj_align(s_toast, LV_ALIGN_BOTTOM_MID, 0, -34);
     lv_obj_add_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
     build_alert();
+    build_lock();    // above the alert: nothing of the portfolio shows through while locked
     build_splash();  // last: on top of everything; visible until ui_show_splash(false)
 }
 
@@ -1001,6 +1068,7 @@ void ui_render(const PortfolioState &s, const CwConfig &cfg) {
     render_dashboard();
     render_detail();
     render_distribution();
+    render_lock();
     ui_tick();
 }
 
@@ -1123,6 +1191,15 @@ void ui_flash_price(Asset a, PriceMove m) {
         s_flash_price_asset = a;
         flash_start(t_price, flash_price_cb);
     }
+}
+
+void ui_show_lock(bool locked, bool show_prices) {
+    if (!locked) { lv_obj_add_flag(s_lock, LV_OBJ_FLAG_HIDDEN); return; }
+    if (show_prices) lv_obj_clear_flag(s_lock_prices, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(s_lock_prices, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(s_lock, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_lock);
+    if (!lv_obj_has_flag(s_splash, LV_OBJ_FLAG_HIDDEN)) lv_obj_move_foreground(s_splash);
 }
 
 void ui_show_splash(bool show) {

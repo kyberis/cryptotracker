@@ -10,6 +10,9 @@ typedef uint32_t (*ui_clock_fn)();   // returns millis()
 
 // Font size level 0..2 (small/normal/large); call before ui_init().
 void ui_set_font_size(uint8_t level);
+// Chart ranges (ChartRange) to start with, and a callback when the user picks another one;
+// call before ui_init(). Defaults: 24H on both the dashboard and the detail view.
+void ui_set_ranges(uint8_t dash, uint8_t detail, void (*on_change)(uint8_t dash, uint8_t detail));
 void ui_init(ui_clock_fn now_ms);
 // Re-render everything from a fresh snapshot (call when version changes).
 void ui_render(const PortfolioState &s, const CwConfig &cfg);
@@ -27,6 +30,9 @@ void ui_show_drop_alert(cw::Asset a, double drop_pct, uint8_t window_h, uint32_t
 // Subtle one-shot flash on a price update: the asset's dashboard tile (and the detail price
 // if that asset is shown) tints green (up), orange (down) or red (big drop) and fades out.
 void ui_flash_price(cw::Asset a, cw::PriceMove m);
+// Proximity lock screen (padlock, "Bloqueado"), above every view and swallowing touches;
+// with show_prices it also lists the three market prices and their 24 h change.
+void ui_show_lock(bool locked, bool show_prices);
 void ui_toast(const char *msg);
 // Programmatic navigation (used by the screenshot harness).
 void ui_goto_page(int page);

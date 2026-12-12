@@ -10,6 +10,7 @@ void net_update_config(const CwConfig &cfg);   // after the configurator saved
 void net_request_refresh();                     // balances + prices now
 void net_set_on_battery(bool on_battery);       // slower refresh while not on USB power
 bool net_on_battery();
+void net_set_private(bool on);                  // lock engaged: logs omit addresses and amounts
 bool net_snapshot(PortfolioState &out, uint32_t known_version);  // true if newer
 void net_snapshot_force(PortfolioState &out);
 
