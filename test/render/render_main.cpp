@@ -77,6 +77,7 @@ int main(int argc, char **argv) {
     }
     st.assets[1].staked = 3.2;  // sample ETH liquid staking (part of the 8.5)
     st.fx = 1; st.fx_ok = true;
+    st.fx2 = 0.927; st.fx2_ok = true;  // EUR per USD (cfg.currency2 default)
     if (const char *cur = getenv("CW_CUR")) {  // e.g. CW_CUR=ARS:1759.2
         char code[8] = ""; double fx = 1;
         sscanf(cur, "%7[^:]:%lf", code, &fx);

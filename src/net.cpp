@@ -206,7 +206,7 @@ static void restore_balances() {
 
 // Last prices + FX rate, so amounts can be shown right after boot (before Wi-Fi is up).
 // Written at most every 10 min to spare the flash.
-static void save_prices(uint8_t currency) {
+static void save_prices(uint8_t currency, uint8_t currency2) {
     static uint32_t last = 0;
     if (last && millis() - last < 10UL * 60 * 1000) return;
     last = millis();
@@ -220,6 +220,7 @@ static void save_prices(uint8_t currency) {
         for (int j = 0; j < 4; ++j) { snprintf(k, sizeof k, "p%d%d", a, j); p.putDouble(k, v[j]); }
     }
     if (s_state.fx_ok) { p.putDouble("fx", s_state.fx); p.putUChar("fxc", currency); }
+    if (s_state.fx2_ok) { p.putDouble("fx2", s_state.fx2); p.putUChar("fx2c", currency2); }
     p.end();
 }
 
@@ -235,6 +236,8 @@ static void restore_prices() {
     }
     double fx = p.getDouble("fx", -1);
     if (fx > 0 && p.getUChar("fxc", 255) == s_cfg.currency) { s_state.fx = fx; s_state.fx_ok = true; }
+    double fx2 = p.getDouble("fx2", -1);
+    if (fx2 > 0 && p.getUChar("fx2c", 255) == s_cfg.currency2) { s_state.fx2 = fx2; s_state.fx2_ok = true; }
     p.end();
 }
 
@@ -273,22 +276,37 @@ static void round_balances(const CwConfig &cfg) {
 }
 
 // Display-currency rate (fiat per USD). Keeps the previous rate if a fetch fails.
-static void round_fx(const CwConfig &cfg) {
+// Display-currency units per USD. USD needs no request.
+static bool fetch_fx(Fiat f, bool tls_verify, double &out) {
     bool inverse;
-    const char *sym = fiat_fx_symbol((Fiat)cfg.currency, inverse);
-    if (!sym) { Lock l; s_state.fx = 1; s_state.fx_ok = true; publish(); return; }
+    const char *sym = fiat_fx_symbol(f, inverse);
+    if (!sym) { out = 1; return true; }
     for (const char *base : PRICE_BASES) {
         String body, url = String(base) + "/api/v3/ticker/price?symbol=" + sym;
         double p;
-        if (https(url.c_str(), nullptr, body, cfg.tls_verify) == 200 && parse_binance_price(body.c_str(), p)) {
-            Lock l;
-            s_state.fx = inverse ? 1.0 / p : p;
-            s_state.fx_ok = true;
-            publish();
-            return;
+        if (https(url.c_str(), nullptr, body, tls_verify) == 200 && parse_binance_price(body.c_str(), p) && p > 0) {
+            out = inverse ? 1.0 / p : p;
+            return true;
         }
     }
     CW_LOG("[FX] %s failed\n", sym);
+    return false;
+}
+
+static void round_fx(const CwConfig &cfg) {
+    double fx;
+    if (fetch_fx((Fiat)cfg.currency, cfg.tls_verify, fx)) {
+        Lock l;
+        s_state.fx = fx;
+        s_state.fx_ok = true;
+        publish();
+    }
+    if (cfg.currency2 < FIAT_COUNT && fetch_fx((Fiat)cfg.currency2, cfg.tls_verify, fx)) {
+        Lock l;
+        s_state.fx2 = fx;
+        s_state.fx2_ok = true;
+        publish();
+    }
 }
 
 static const char *TICKER_SYMBOLS = "symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22SOLUSDT%22%5D";
@@ -457,6 +475,7 @@ static void net_task(void *) {
             if (wifi_changed && config_has_wifi(cfg)) { wifi_connect(cfg); last_wifi_try = millis(); }
             if (strcmp(old.tz, cfg.tz)) configTzTime(cfg.tz, "pool.ntp.org");
             if (old.currency != cfg.currency) { Lock l; s_state.fx_ok = false; publish(); }  // show USD until the new rate arrives
+            if (old.currency2 != cfg.currency2) { Lock l; s_state.fx2_ok = false; publish(); }  // hide until the new rate arrives
             s_refresh = true;
         }
 
@@ -494,7 +513,7 @@ static void net_task(void *) {
             { Lock l; s_state.fetching = true; publish(); }
             round_prices(cfg);
             round_fx(cfg);
-            { Lock l; save_prices(cfg.currency); }
+            { Lock l; save_prices(cfg.currency, cfg.currency2); }
             if (!first_round) round_charts(cfg.tls_verify, true);  // first round fetches all charts below
             last_prices = millis();
         }

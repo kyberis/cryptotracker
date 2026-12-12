@@ -37,7 +37,7 @@ static Header s_hdr[3];
 static lv_obj_t *s_tv, *s_footer[3];
 
 // dashboard
-static lv_obj_t *d_total_title, *d_total, *d_pill, *d_pill_lbl, *d_chart, *d_max, *d_min, *d_alloc[ASSET_COUNT], *d_range;
+static lv_obj_t *d_total_title, *d_total, *d_total2, *d_pill, *d_pill_lbl, *d_chart, *d_max, *d_min, *d_alloc[ASSET_COUNT], *d_range;
 static lv_chart_series_t *d_ser;
 struct Tile { lv_obj_t *card, *pct, *value, *amount, *chg; };
 static Tile d_tiles[ASSET_COUNT];
@@ -411,7 +411,13 @@ static void build_dashboard(lv_obj_t *t) {
     s_hdr[0] = make_header(t, "CRYPTO WALLET");
     spacer(t, 8);
     d_total_title = label(t, FS(14), C_TX2, "Valor total (USD)");
-    d_total = label(t, s_landscape ? FS(48) : FS(46), C_TX, "--");
+    // Total in the display currency, and the same total small in the second currency.
+    lv_obj_t *tr = flex(t, LV_FLEX_FLOW_ROW, 14);
+    lv_obj_set_flex_align(tr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+    d_total = label(tr, s_landscape ? FS(48) : FS(46), C_TX, "--");
+    d_total2 = label(tr, FS(20), C_TX2, "");
+    lv_obj_set_style_pad_bottom(d_total2, 8, 0);  // roughly on the big number's baseline
+    lv_obj_add_flag(d_total2, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(d_total, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(d_total, on_refresh, LV_EVENT_LONG_PRESSED, NULL);
 
@@ -820,6 +826,16 @@ static void render_dashboard() {
     double total = portfolio_total(s_st), prev = portfolio_total_prev24(s_st);
     if (have) money(total, 2, b, sizeof b); else snprintf(b, sizeof b, "--");
     lv_label_set_text(d_total, b);
+    // Second currency: hidden when off, same as the currency on screen, or its rate is unknown.
+    bool show2 = have && s_cfg.currency2 < FIAT_COUNT && s_cfg.currency2 != shown_fiat() && s_st.fx2_ok && s_st.fx2 > 0;
+    if (show2) {
+        double v2 = total * s_st.fx2;
+        fmt_money(v2, fabs(v2) < 100 ? 2 : 0, fiat_prefix((Fiat)s_cfg.currency2), b, sizeof b);
+        lv_label_set_text(d_total2, b);
+        lv_obj_clear_flag(d_total2, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(d_total2, LV_OBJ_FLAG_HIDDEN);
+    }
     snprintf(b, sizeof b, "Valor total (%s)", fiat_code(shown_fiat()));
     lv_label_set_text(d_total_title, b);
     set_pill(d_pill, d_pill_lbl, prev > 0 ? (total / prev - 1) * 100 : 0, have && prev > 0);
