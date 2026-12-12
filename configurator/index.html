@@ -96,6 +96,7 @@
     <section>
       <h2>Device status <span id="devId" class="badge mono"></span></h2>
       <p class="hint" id="devInfo"></p>
+      <div id="lockedBanner" class="msg err hidden" style="margin-bottom:10px"></div>
       <div class="status-grid">
         <div class="stat"><div class="k">WiFi</div><div class="v" id="stWifi">—</div></div>
         <div class="stat"><div class="k">Total value</div><div class="v" id="stTotal">—</div></div>
@@ -140,6 +141,28 @@
       <h2>Wallets</h2>
       <p class="hint"><b>Public</b> addresses the device reads BTC, ETH and SOL amounts from (up to 4 per coin; they are added up). Press <b>Check</b> to validate an address and see its current balance.<br>Staking: ETH staking is added automatically (Trezor/Everstake, stETH, wstETH, rETH, cbETH). For SOL, add your <b>stake account</b> address as another SOL wallet (you can find it in Trezor Suite or on Solscan).</p>
       <div id="wallets"></div>
+    </section>
+
+    <section>
+      <h2>Bluetooth lock</h2>
+      <p class="hint">The device shows your portfolio only while your iPhone is near. Bluetooth measures signal strength, not meters, so distances are approximate. While locked, this page can't read or change the device; if you lose your iPhone, use <b>Factory reset</b>.</p>
+      <p id="keyLine" class="msg info">—</p>
+      <div class="actions">
+        <button id="btnPair" class="small">Pair my iPhone</button>
+        <button id="btnForget" class="small">Forget iPhone</button>
+      </div>
+      <p id="pairHelp" class="hint hidden">On your iPhone: <b>Settings → Bluetooth</b>, tap <b>Crypto Leaf</b> under Other Devices and accept <b>Pair</b>. When this page confirms, you can tap ⓘ → <b>Forget This Device</b> on the iPhone; the lock keeps working.</p>
+      <label class="check" style="margin-top:12px"><input id="lockEnabled" type="checkbox"> Lock when my iPhone is away</label>
+      <div class="row3" style="margin-top:12px">
+        <div>
+          <label for="lockRssi">Lock beyond</label>
+          <select id="lockRssi">
+            <option value="-60">Very near (−60 dBm)</option><option value="-75">~5 m (−75 dBm)</option><option value="-85">~10 m (−85 dBm)</option>
+          </select>
+        </div>
+        <div style="align-self:end"><button id="btnCalib" class="small">Use current signal</button></div>
+        <div style="align-self:end"><label class="check"><input id="lockPrices" type="checkbox"> Show market prices while locked</label></div>
+      </div>
     </section>
 
     <section>
@@ -434,7 +457,11 @@ async function connect() {
     $('devInfo').textContent = `Firmware ${hello.fw} · MAC ${hello.mac}`;
     maxWallets = hello.max_wallets || 4;
     const got = await send('get');
-    fillForm(got.config);
+    formLoaded = got.ok;
+    if (got.ok) fillForm(got.config);
+    $('btnSave').disabled = !got.ok;  // locked: the form fills in once the iPhone is near
+    const k = await send('key_status').catch(() => null);
+    if (k) showKey(k.paired, k.last_rssi);
     setBadge('Connected', 'ok');
     $('intro').classList.add('hidden');
     $('app').classList.remove('hidden');
@@ -546,6 +573,9 @@ function fillForm(cfg) {
   if (!$('priceInterval').value) $('priceInterval').add(new Option(`Every ${cfg.price_interval_s} seconds`, cfg.price_interval_s, true, true));
   $('batteryInterval').value = String(cfg.battery_interval_min ?? 5);
   if (!$('batteryInterval').value) $('batteryInterval').add(new Option(`Every ${cfg.battery_interval_min} minutes`, cfg.battery_interval_min, true, true));
+  $('lockEnabled').checked = !!cfg.lock_enabled;
+  setSelect('lockRssi', cfg.lock_rssi ?? -85, v => `Custom (${v} dBm)`);
+  $('lockPrices').checked = cfg.lock_show_prices ?? true;
   $('rotation').value = String(cfg.rotation);
   $('fontSize').value = String(cfg.font_size ?? 1);
   $('currency').value = cfg.currency || 'USD';
@@ -601,6 +631,9 @@ async function save() {
     alert_window_h: +$('alertWindow').value,
     flash_enabled: $('flashEnabled').checked,
     flash_red_pct: +$('flashRed').value,
+    lock_enabled: $('lockEnabled').checked,
+    lock_rssi: +$('lockRssi').value,
+    lock_show_prices: $('lockPrices').checked,
     tz: $('tz').value,
     tls_verify: $('tlsVerify').checked,
     endpoints: endpoints(),
@@ -616,14 +649,70 @@ async function save() {
   } catch (e) { msg.className = 'msg err'; msg.textContent = 'Save failed: ' + e.message; }
 }
 
+// ───────────────────────── Bluetooth lock ─────────────────────────────
+function setSelect(id, v, label) {
+  const el = $(id);
+  el.value = String(v);
+  if (el.value !== String(v)) el.add(new Option(label(v), v, true, true));
+}
+let keyPaired = false, keyRssi = 0;
+function showKey(paired, rssi) {
+  keyPaired = paired; keyRssi = rssi || 0;
+  const near = keyRssi >= -60 ? 'very near' : keyRssi >= -75 ? '~5 m' : keyRssi >= -85 ? '~10 m' : 'far';
+  $('keyLine').textContent = !paired ? 'No iPhone paired.' : keyRssi ? `iPhone paired · signal ${keyRssi} dBm (${near})` : 'iPhone paired · not seen yet';
+  $('btnForget').disabled = !paired;
+  $('btnCalib').disabled = !paired || !keyRssi;
+  $('lockEnabled').disabled = !paired;
+  if (!paired) $('lockEnabled').checked = false;
+}
+async function pairPhone() {
+  try {
+    const r = await send('key_enroll');
+    if (!r.ok) throw new Error(r.error);
+  } catch (e) { return toast(e.message); }
+  $('pairHelp').classList.remove('hidden');
+  $('btnPair').disabled = true;
+  $('keyLine').textContent = 'Waiting for your iPhone (2 minutes)…';
+  const until = Date.now() + 125000;
+  while (Date.now() < until) {
+    await new Promise(r => setTimeout(r, 2000));
+    const k = await send('key_status').catch(() => null);
+    if (!k) continue;
+    if (k.enroll === 'done') { toast('iPhone paired'); showKey(true, k.last_rssi); break; }
+    if (k.enroll === 'failed') { toast('Pairing did not complete. Try again.'); showKey(k.paired, k.last_rssi); break; }
+  }
+  $('btnPair').disabled = false;
+}
+$('btnPair').onclick = pairPhone;
+$('btnForget').onclick = async () => {
+  if (!confirm('Forget the paired iPhone? The lock is turned off.')) return;
+  await send('key_forget').catch(e => toast(e.message));
+  showKey(false, 0);
+};
+$('btnCalib').onclick = () => {
+  // A few dB of margin below the current signal, never stricter than "very near" so the
+  // owner can't lock themselves out of this page while sitting next to the device.
+  const v = Math.min(-60, Math.max(-100, keyRssi - 5));
+  setSelect('lockRssi', v, x => `Custom (${x} dBm)`);
+  toast(`Lock threshold set to ${v} dBm — remember to save`);
+};
+
 // ───────────────────────── status polling ─────────────────────────────
 let statusTimer = null;
+let formLoaded = false;
 const ago = s => s < 0 ? 'never' : s < 60 ? `${s}s ago` : `${Math.floor(s / 60)} min ago`;
 async function pollStatus() {
   clearTimeout(statusTimer);
   if (!writer) return;
   try {
     const { status: s } = await send('status');
+    if (s.key_paired !== undefined) showKey(s.key_paired, s.key_rssi);
+    const locked = s.lock === 'locked';
+    $('lockedBanner').classList.toggle('hidden', !locked);
+    if (locked) $('lockedBanner').textContent = `Device locked — bring your iPhone closer${s.key_rssi ? ` (signal ${s.key_rssi} dBm)` : ''}. Settings can't be read or saved while locked.`;
+    if (locked && !formLoaded) { $('stWifi').textContent = s.wifi; statusTimer = setTimeout(pollStatus, 3000); return; }
+    if (!locked && !formLoaded) { const got = await send('get'); if (got.ok) { fillForm(got.config); formLoaded = true; $('btnSave').disabled = false; } }
+    if (locked) { statusTimer = setTimeout(pollStatus, 3000); return; }
     const W = { online: `Connected · ${s.ip}`, connecting: 'Connecting…', offline: 'Offline', no_config: 'Not configured' };
     $('stWifi').textContent = W[s.wifi] || s.wifi;
     $('stWifi').style.color = s.wifi === 'online' ? 'var(--up)' : s.wifi === 'offline' ? 'var(--dn)' : '';

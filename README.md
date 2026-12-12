@@ -28,10 +28,22 @@ The screenshots come from the real UI (`src/ui.cpp`) rendered with LVGL 8.4 on t
 - **Charts:** 1H / 12H / 24H / 7D / 30D, with price references on the Y axis.
 - **Price-drop alert:** full-screen pulsing red alert when a coin you hold falls a chosen
   percentage below its high of the last 6 h (window configurable: 1–24 h).
+- **Bluetooth lock:** pair once from the configurator (*Pair my iPhone*, then Settings →
+  Bluetooth → *Crypto Leaf* → Pair on the iPhone; afterwards you can "Forget This Device" there).
+  The device then recognises the iPhone's rotating Bluetooth address with the key it received and
+  only listens; it never stays connected. With the lock on, a padlock screen hides every amount,
+  balance, chart and address (optionally listing market prices) when the iPhone hasn't been near
+  for ~30 s (~60 s on battery), and it lifts within a few seconds of the iPhone coming back. It
+  starts locked at boot. Bluetooth measures signal, not distance: walls and pockets move the
+  "~10 m" a lot. Turning Bluetooth off from the iPhone's Control Center doesn't stop it
+  advertising (no lock); turning it off in Settings does. While locked the configurator can't read
+  or change anything; lost iPhone → *Factory reset* (also forgets the iPhone).
 - **Price flash:** once a minute the coin's card briefly tints: green when it rose, orange
   when it fell, red when it fell 0.5 % or more in that minute (configurable, can be turned off).
 - **Instant boot:** a splash screen, then amounts right away from the last balances and prices
   saved in flash; charts fill in when they arrive.
+- **Bluetooth lock (optional):** the portfolio shows only while your paired iPhone is near; it
+  locks ~30 s after the iPhone leaves (~10 m, approximate) and unlocks by itself when it is back.
 - **Power-aware refresh:** prices every 10 s while on USB power, everything every 5 min on
   battery (both configurable); plugging in or unplugging switches within ~2 s.
 - **Power off:** hold BOOT ~3 s for deep sleep; press BOOT to wake.
@@ -172,6 +184,7 @@ desktop Chrome, Edge, Brave or Opera. Keep only **one** configurator tab connect
    | Red flash when the price drops within a minute | −0.3 %, −0.5 % (default), −1 %, −2 % |
    | Font size | small, normal, large (reboots) |
    | Brightness | 8–255 |
+   | Bluetooth lock | pair/forget your iPhone, on/off (default off), lock beyond very near / ~5 m / ~10 m (default) or *Use current signal*, show market prices while locked |
    | Advanced | data server URLs, HTTPS certificate verification |
 
 5. Click **Save to device**.
@@ -213,14 +226,21 @@ plus `error` (string) when `ok` is false. Lines that don't start with `@CW ` are
 | `hello` | Identify the device | `device` (`"crypto-wallet-leaf"`), `fw`, `mac`, `max_wallets` |
 | `get` | Read the config (secrets omitted) | `config` |
 | `set` | Apply and persist the config (`config` object in the request) | `reboot` (true if rotation or font size changed) |
-| `status` | Live state | `wifi` (`no_config`/`connecting`/`online`/`offline`), `ip`, `rssi`, `balances_age_s`, `prices_age_s`, `next_balances_s`, `next_prices_s`, `power` (`usb`/`battery`), `total_usd`, `currency`, `fx` (display currency per USD, 0 = not known yet), `currency2`, `fx2`, `assets.{btc,eth,sol}.{price,balance,value_usd,wallets[]}` |
+| `status` | Live state | `wifi` (`no_config`/`connecting`/`online`/`offline`), `ip`, `rssi`, `balances_age_s`, `prices_age_s`, `next_balances_s`, `next_prices_s`, `power` (`usb`/`battery`), `total_usd`, `currency`, `fx` (display currency per USD, 0 = not known yet), `currency2`, `fx2`, `lock` (`off`/`locked`/`unlocked`), `key_rssi` (averaged iPhone signal, 0 = not seen), `key_paired`, `assets.{btc,eth,sol}.{price,balance,value_usd,wallets[]}`. While locked only `wifi`, `ip`, `rssi`, `power`, `lock`, `key_rssi`, `key_paired` |
 | `refresh` | Force a balance fetch | — |
 | `scan` | List WiFi networks | `networks[]` (`ssid`, `rssi`, `secure`) |
 | `wifi_test` | Try `ssid`/`password` without saving (omit `password` to test the stored one for the same SSID), then reconnect to the stored network. Replies when done (≤ ~60 s) | `connected`, then `ip`, `rssi`, `internet` (DNS OK) or `reason` (`no_ap`/`auth`/`timeout`) |
 | `test_alert` | Show the price-drop alert with sample values (the coin you hold most of, at the configured threshold and window) | — |
 | `power_off` | Deep sleep (screen and WiFi off); press BOOT to wake | — |
 | `reboot` | Restart the device | — |
-| `factory_reset` | Wipe the config | — |
+| `factory_reset` | Wipe the config and forget the paired iPhone | — |
+| `key_enroll` | Open iPhone pairing for 120 s | — |
+| `key_status` | Pairing state | `paired`, `enroll` (`idle`/`waiting`/`done`/`failed`), `last_rssi`, `last_age_ms`, `scanning`, `adv_seen`, `rpa_seen` |
+| `key_forget` | Forget the iPhone (turns the lock off) | — |
+| `key_log` | `{"on":true}` prints `[KEY] rssi=` for each iPhone sighting | — |
+
+While the lock is engaged every command except `hello`, `status`, `key_status`, `reboot`,
+`power_off` and `factory_reset` answers `{"ok":false,"error":"locked"}`.
 
 Config JSON (`config_to_json` / `config_apply_json`, struct `CwConfig` in `src/config_model.h`):
 
@@ -240,6 +260,9 @@ Config JSON (`config_to_json` / `config_apply_json`, struct `CwConfig` in `src/c
 | `alert_window_h` | 1, 2, 4, 6, 12 or 24 (default 6) |
 | `flash_enabled` | bool (default true) |
 | `flash_red_pct` | 0.1–10 (default 0.5) |
+| `lock_enabled` | bool (default false; refused until an iPhone is paired) |
+| `lock_rssi` | −100…−40 dBm (default −85 ≈ 10 m) |
+| `lock_show_prices` | bool (default true) |
 | `tz` | POSIX TZ string |
 | `tls_verify` | bool |
 | `endpoints.{btc,eth,sol}` | `https://` URLs |
@@ -256,6 +279,9 @@ src/
   parse.cpp         API response parsers, currencies, number formatting (pure, host-tested)
   config_model.cpp  config struct + JSON protocol format (pure, host-tested)
   price_signal.cpp  price-move classification (flash) and drop-from-window-high alert levels (pure, host-tested)
+  ble_rpa.cpp       AES-128 + Bluetooth address resolution with the iPhone's IRK (pure, host-tested)
+  lock_model.cpp    debounced proximity-lock state machine (pure, host-tested)
+  ble_key.cpp       NimBLE: iPhone enrollment (IRK) and passive scan
   state.cpp         shared runtime state helpers (totals, values)
   storage.cpp       NVS persistence of the config
   serial_cmd.cpp    USB serial protocol with the configurator
@@ -268,6 +294,8 @@ test/
   test_parse/       Unity tests for parse.cpp
   test_config/      Unity tests for config_model.cpp
   test_signal/      Unity tests for price_signal.cpp
+  test_rpa/         Unity tests for ble_rpa.cpp (FIPS-197 and Bluetooth spec vectors)
+  test_lock/        Unity tests for lock_model.cpp
   render/           host harness that renders the UI to PNG screenshots
 screenshots/        generated UI screenshots
 ```
@@ -288,7 +316,7 @@ and has extra scenes: `splash`, `alert`, `flash`, `setup`, `loading`.
 
 ### Notes for contributors and AI agents
 
-- Keep `parse.cpp`, `config_model.cpp` and `price_signal.cpp` free of Arduino dependencies. The
+- Keep `parse.cpp`, `config_model.cpp`, `price_signal.cpp`, `ble_rpa.cpp` and `lock_model.cpp` free of Arduino dependencies. The
   `native` test env compiles only these files (`build_src_filter` in `platformio.ini`).
 - `ui.cpp` must not depend on Arduino either, so the host render harness can build it.
 - Keep large structs (`PortfolioState`, `CwConfig`) off the task stacks: `PortfolioState` holds every
