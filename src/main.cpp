@@ -144,6 +144,7 @@ void setup() {
     ble_key_set_battery(!amoled.isVbusIn());
     ble_key_start();
     g_lock.reset(millis());
+    ui_show_lock(is_locked(), g_cfg.lock_show_prices);  // before the splash hides: never flash amounts
 
     net_snapshot_force(g_state);
     g_version = g_state.version;
@@ -168,7 +169,7 @@ static bool splash_done() {
 // last alert_window_h hours (one alert per level), re-arms once it is back above -(N-1)%.
 // Only on fresh network prices: values restored from flash at boot never trigger it.
 static uint32_t g_alert_prices_at = 0;
-static void check_drop_alerts() {
+static void check_drop_alerts(bool show) {
     if (!g_cfg.alert_drop_pct || !g_state.prices_at_ms || g_state.prices_at_ms == g_alert_prices_at) return;
     g_alert_prices_at = g_state.prices_at_ms;
     const double step = g_cfg.alert_drop_pct;
@@ -183,7 +184,7 @@ static void check_drop_alerts() {
         if (lvl > g_alert_level[a] && lvl > worst_lvl) { worst_lvl = lvl; worst = a; worst_drop = d; }
         g_alert_level[a] = lvl;
     }
-    if (worst >= 0) {
+    if (worst >= 0 && show) {
         CW_LOG("[ALERT] %s %.2f%% vs %uh high\n", cw::asset_symbol((cw::Asset)worst), worst_drop,
                (unsigned)g_cfg.alert_window_h);
         ui_show_drop_alert((cw::Asset)worst, worst_drop, g_cfg.alert_window_h, 8000);
@@ -221,6 +222,15 @@ void loop() {
     ble_key_poll();
     for (KeySighting k; ble_key_pop(k);) g_lock.sighting(k.ms, k.rssi);
     g_lock.update(millis(), cw::lock_params(g_cfg.lock_rssi, g_on_battery));
+    {
+        static int8_t shown = -1;  // -1 unknown, else locked | show_prices << 1
+        int8_t want = (int8_t)(is_locked() | (g_cfg.lock_show_prices << 1));
+        if (want != shown) {
+            if (shown >= 0 && (want & 1) != (shown & 1)) CW_LOG("[LOCK] %s\n", want & 1 ? "locked" : "unlocked");
+            shown = want;
+            ui_show_lock(want & 1, want & 2);
+        }
+    }
     poll_boot_button();
     if (g_power_off) power_off();
 
@@ -244,8 +254,9 @@ void loop() {
     if (net_snapshot(g_state, g_version)) {
         g_version = g_state.version;
         ui_render(g_state, g_cfg);
-        check_price_flash(!splash);
-        if (!splash) check_drop_alerts();
+        // While locked the baselines keep moving (no stale alert on unlock) but nothing is shown.
+        check_price_flash(!splash && !is_locked());
+        if (!splash) check_drop_alerts(!is_locked());
     }
 
     // Power source: checked often so plugging in speeds prices up within seconds.
