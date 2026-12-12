@@ -7,6 +7,7 @@
 #include <WiFiClientSecure.h>
 #include <time.h>
 
+#include "price_signal.h"
 #include "root_cas.h"
 #include "serial_cmd.h"
 
@@ -290,28 +291,46 @@ static void round_fx(const CwConfig &cfg) {
     CW_LOG("[FX] %s failed\n", sym);
 }
 
-static bool round_prices(bool tls_verify) {
+static const char *TICKER_SYMBOLS = "symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22SOLUSDT%22%5D";
+
+// 24h ticker (price, change, high/low) plus, when the drop alert is on, the rolling-window
+// ticker whose highPrice is the alert reference. Both are written under one lock so the
+// UI loop never sees a new price with an old window high.
+static bool round_prices(const CwConfig &cfg) {
     for (const char *base : PRICE_BASES) {
         String body;
-        String url = String(base) + "/api/v3/ticker/24hr?symbols=%5B%22BTCUSDT%22,%22ETHUSDT%22,%22SOLUSDT%22%5D";
-        int code = https(url.c_str(), nullptr, body, tls_verify);
+        String url = String(base) + "/api/v3/ticker/24hr?" + TICKER_SYMBOLS;
+        int code = https(url.c_str(), nullptr, body, cfg.tls_verify);
         Ticker t[ASSET_COUNT];
-        if (code == 200 && parse_tickers(body.c_str(), t)) {
-            Lock l;
-            for (int a = 0; a < ASSET_COUNT; ++a) {
-                if (!t[a].ok) continue;
-                AssetState &as = s_state.assets[a];
-                as.price = t[a].price;
-                as.change_pct = t[a].change_pct;
-                as.high24 = t[a].high;
-                as.low24 = t[a].low;
-                as.price_ok = true;
-            }
-            s_state.prices_at_ms = millis();
-            publish();
-            return true;
+        if (code != 200 || !parse_tickers(body.c_str(), t)) {
+            CW_LOG("[PRICE] %s -> %d\n", base, code);
+            continue;
         }
-        CW_LOG("[PRICE] %s -> %d\n", base, code);
+        Ticker w[ASSET_COUNT];
+        bool win_ok = false;
+        if (cfg.alert_drop_pct) {
+            char ws[8];
+            fmt_window_size(cfg.alert_window_h, ws, sizeof ws);
+            String wbody, wurl = String(base) + "/api/v3/ticker?" + TICKER_SYMBOLS + "&windowSize=" + ws;
+            int wcode = https(wurl.c_str(), nullptr, wbody, cfg.tls_verify);
+            win_ok = wcode == 200 && parse_tickers(wbody.c_str(), w);
+            if (!win_ok) CW_LOG("[PRICE] window %s -> %d\n", base, wcode);
+        }
+        Lock l;
+        for (int a = 0; a < ASSET_COUNT; ++a) {
+            AssetState &as = s_state.assets[a];
+            as.peak_ok = win_ok && w[a].ok && w[a].high > 0;
+            as.peak_win = as.peak_ok ? w[a].high : 0;
+            if (!t[a].ok) continue;
+            as.price = t[a].price;
+            as.change_pct = t[a].change_pct;
+            as.high24 = t[a].high;
+            as.low24 = t[a].low;
+            as.price_ok = true;
+        }
+        s_state.prices_at_ms = millis();
+        publish();
+        return true;
     }
     return false;
 }
@@ -473,7 +492,7 @@ static void net_task(void *) {
 
         if (force || first_round || now - last_prices >= PRICE_EVERY_MS) {
             { Lock l; s_state.fetching = true; publish(); }
-            round_prices(cfg.tls_verify);
+            round_prices(cfg);
             round_fx(cfg);
             { Lock l; save_prices(cfg.currency); }
             if (!first_round) round_charts(cfg.tls_verify, true);  // first round fetches all charts below

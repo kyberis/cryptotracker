@@ -23,6 +23,8 @@ struct AssetState {
     double staked;        // sum of wallets' staked part
     double price, change_pct, high24, low24;
     bool price_ok;
+    double peak_win;      // highest price over the alert window (USD); valid when peak_ok
+    bool peak_ok;         // came with the last price round
     float chart[RANGE_COUNT][CW_CHART_MAX];
     uint8_t chart_n[RANGE_COUNT];
 };
