@@ -20,8 +20,12 @@ static size_t s_len = 0;
 static bool s_overflow = false;
 
 static void reply(JsonDocument &doc) {
+    // ArduinoJson 7 serializeJson() replaces a String's content rather than appending,
+    // so serialize first and add the "@CW " frame prefix afterwards.
+    String js;
+    serializeJson(doc, js);
     String out = "@CW ";
-    serializeJson(doc, out);
+    out += js;
     out += '\n';
     serial_lock();
     Serial.print(out);
@@ -29,7 +33,9 @@ static void reply(JsonDocument &doc) {
 }
 
 static void fill_status(JsonObject o) {
-    PortfolioState st;
+    // static: PortfolioState holds every chart series (KBs) and the loop task stack is small.
+    // Only ever called from the loop task, so no reentrancy.
+    static PortfolioState st;
     net_snapshot_force(st);
     static const char *PH[] = {"no_config", "connecting", "online", "offline"};
     o["wifi"] = PH[st.phase];
@@ -40,6 +46,8 @@ static void fill_status(JsonObject o) {
     o["prices_age_s"] = st.prices_at_ms ? (long)((now - st.prices_at_ms) / 1000) : -1;
     o["next_balances_s"] = st.balances_at_ms ? (long)((int32_t)(st.next_balances_ms - now) / 1000) : -1;
     o["total_usd"] = portfolio_total(st);
+    o["currency"] = cw::fiat_code((cw::Fiat)s_h.cfg->currency);
+    o["fx"] = st.fx_ok ? st.fx : 0;  // 0 = rate not known yet
     static const char *K[] = {"btc", "eth", "sol"};
     JsonObject as = o["assets"].to<JsonObject>();
     for (int a = 0; a < cw::ASSET_COUNT; ++a) {
@@ -82,7 +90,8 @@ static void handle(const char *line) {
         config_to_json(*s_h.cfg, res["config"].to<JsonObject>(), false);
     } else if (!strcmp(cmd, "set")) {
         char err[96] = "";
-        CwConfig next = *s_h.cfg;
+        static CwConfig next;  // static: ~2 KB, keep it off the loop task stack
+        next = *s_h.cfg;
         if (!config_apply_json(next, req["config"].as<JsonVariantConst>(), err, sizeof err)) {
             res["ok"] = false;
             res["error"] = err;
@@ -90,7 +99,7 @@ static void handle(const char *line) {
             res["ok"] = false;
             res["error"] = "could not write flash";
         } else {
-            bool reboot = next.rotation != s_h.cfg->rotation;
+            bool reboot = next.rotation != s_h.cfg->rotation || next.font_size != s_h.cfg->font_size;  // UI is built once
             *s_h.cfg = next;
             res["ok"] = true;
             res["reboot"] = reboot;
@@ -108,6 +117,13 @@ static void handle(const char *line) {
     } else if (!strcmp(cmd, "scan")) {
         if (WiFi.getMode() == WIFI_OFF) WiFi.mode(WIFI_STA);
         int n = WiFi.scanNetworks(false, false);
+        if (n < 0 && WiFi.status() != WL_CONNECTED) {
+            // The radio can't scan while it keeps retrying a network that doesn't connect
+            // (wrong/absent stored Wi-Fi). Drop that attempt; the net task retries in ~30 s.
+            WiFi.disconnect(false);
+            delay(100);
+            n = WiFi.scanNetworks(false, false);
+        }
         JsonArray arr = res["networks"].to<JsonArray>();
         for (int i = 0; i < n && i < 20; ++i) {
             String ssid = WiFi.SSID(i);
@@ -122,6 +138,30 @@ static void handle(const char *line) {
         }
         WiFi.scanDelete();
         res["ok"] = n >= 0;
+    } else if (!strcmp(cmd, "power_off")) {
+        res["ok"] = s_h.on_power_off != nullptr;
+        reply(res);
+        Serial.flush();
+        if (s_h.on_power_off) s_h.on_power_off();
+        return;
+    } else if (!strcmp(cmd, "test_alert")) {
+        if (s_h.on_test_alert) s_h.on_test_alert();
+        res["ok"] = s_h.on_test_alert != nullptr;
+    } else if (!strcmp(cmd, "wifi_test")) {
+        // {"cmd":"wifi_test","ssid":"...","password":"..."}; password omitted + same
+        // SSID as stored = test the stored password. Replies when the test ends.
+        const char *ssid = req["ssid"] | "";
+        const char *pass = req["password"] | "";
+        if (!req["password"].is<const char *>() && !strcmp(ssid, s_h.cfg->wifi_ssid)) pass = s_h.cfg->wifi_pass;
+        if (!ssid[0] || strlen(ssid) > 32 || strlen(pass) > 64) {
+            res["ok"] = false;
+            res["error"] = "bad ssid/password";
+        } else if (!net_wifi_test_start(req["id"] | 0, ssid, pass)) {
+            res["ok"] = false;
+            res["error"] = "test already running";
+        } else {
+            return;  // reply sent from serial_cmd_poll() when the net task finishes
+        }
     } else if (!strcmp(cmd, "reboot")) {
         res["ok"] = true;
         reply(res);
@@ -148,6 +188,22 @@ void serial_cmd_init(const SerialHooks &h) {
 }
 
 void serial_cmd_poll() {
+    WifiTestResult t;
+    if (net_wifi_test_poll(t)) {
+        JsonDocument r;
+        r["id"] = t.id;
+        r["cmd"] = "wifi_test";
+        r["ok"] = true;
+        r["connected"] = t.ok;
+        if (t.ok) {
+            r["ip"] = t.ip;
+            r["rssi"] = t.rssi;
+            r["internet"] = t.internet;
+        } else {
+            r["reason"] = t.reason;
+        }
+        reply(r);
+    }
     while (Serial.available()) {
         int c = Serial.read();
         if (c == '\r') continue;

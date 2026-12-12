@@ -62,10 +62,69 @@ static void test_invalid_is_atomic() {
     TEST_ASSERT_FALSE(config_apply_json(c, in3.as<JsonVariantConst>(), err, sizeof err));
 }
 
+static void test_font_size() {
+    CwConfig c; config_defaults(c);
+    TEST_ASSERT_EQUAL(1, c.font_size);
+    char err[96];
+    JsonDocument in;
+    deserializeJson(in, R"({"font_size":2})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL(2, c.font_size);
+    JsonDocument out;
+    config_to_json(c, out.to<JsonObject>(), false);
+    TEST_ASSERT_EQUAL(2, out["font_size"].as<int>());
+    deserializeJson(in, R"({"font_size":3})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL(2, c.font_size);  // rejected change leaves config untouched
+}
+
+static void test_sol_rpc_migration() {
+    CwConfig c; config_defaults(c);
+    TEST_ASSERT_EQUAL_STRING(CW_DEFAULT_SOL_RPC, c.sol_rpc);
+    char err[96];
+    JsonDocument in;
+    deserializeJson(in, R"({"endpoints":{"sol":"https://api.mainnet-beta.solana.com/"}})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL_STRING(CW_DEFAULT_SOL_RPC, c.sol_rpc);
+    deserializeJson(in, R"({"endpoints":{"sol":"https://my.rpc.example"}})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL_STRING("https://my.rpc.example", c.sol_rpc);  // custom endpoints untouched
+}
+
+static void test_alert_drop() {
+    CwConfig c; config_defaults(c);
+    TEST_ASSERT_EQUAL(5, c.alert_drop_pct);
+    char err[96];
+    JsonDocument in;
+    deserializeJson(in, R"({"alert_drop_pct":0})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL(0, c.alert_drop_pct);
+    deserializeJson(in, R"({"alert_drop_pct":80})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+}
+
+static void test_currency() {
+    CwConfig c; config_defaults(c);
+    TEST_ASSERT_EQUAL(cw::USD, c.currency);
+    char err[96];
+    JsonDocument in, out;
+    deserializeJson(in, R"({"currency":"EUR"})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    config_to_json(c, out.to<JsonObject>(), false);
+    TEST_ASSERT_EQUAL_STRING("EUR", out["currency"]);
+    deserializeJson(in, R"({"currency":"XYZ"})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL(cw::EUR, c.currency);
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_defaults);
     RUN_TEST(test_apply_roundtrip);
     RUN_TEST(test_invalid_is_atomic);
+    RUN_TEST(test_font_size);
+    RUN_TEST(test_currency);
+    RUN_TEST(test_alert_drop);
+    RUN_TEST(test_sol_rpc_migration);
     return UNITY_END();
 }

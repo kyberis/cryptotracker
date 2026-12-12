@@ -37,7 +37,7 @@ static Header s_hdr[3];
 static lv_obj_t *s_tv, *s_footer[3];
 
 // dashboard
-static lv_obj_t *d_total, *d_pill, *d_pill_lbl, *d_chart, *d_max, *d_min, *d_alloc[ASSET_COUNT], *d_range;
+static lv_obj_t *d_total_title, *d_total, *d_pill, *d_pill_lbl, *d_chart, *d_max, *d_min, *d_alloc[ASSET_COUNT], *d_range;
 static lv_chart_series_t *d_ser;
 struct Tile { lv_obj_t *card, *pct, *value, *amount, *chg; };
 static Tile d_tiles[ASSET_COUNT];
@@ -49,12 +49,61 @@ static lv_chart_series_t *t_ser;
 static lv_obj_t *p_arc[ASSET_COUNT], *p_total, *p_total_chg, *p_leg_name[ASSET_COUNT], *p_leg_pct[ASSET_COUNT],
     *p_leg_val[ASSET_COUNT], *p_wallet_lbl[ASSET_COUNT];
 // overlays
-static lv_obj_t *s_setup, *s_setup_id, *s_toast;
+static lv_obj_t *s_setup, *s_setup_id, *s_toast, *s_splash, *s_alert, *s_alert_coin, *s_alert_pct, *s_alert_price;
+static uint32_t s_alert_until = 0;
 static uint32_t s_toast_until = 0;
 static int s_batt_pct = -1;
 static bool s_batt_chg = false, s_batt_onbat = false;
 
 // ── small helpers ───────────────────────────────────────────────────────────
+// Font size preference: every nominal size below goes through FS(), which shifts it
+// by s_font_delta px and clamps to the Montserrat sizes compiled in (12..48, even).
+static int s_font_delta = 0;
+
+static const lv_font_t *FS(int px) {
+    px += s_font_delta;
+    if (px < 12) px = 12;
+    if (px > 48) px = 48;
+    switch (px & ~1) {
+        case 12: return &lv_font_montserrat_12;
+        case 14: return &lv_font_montserrat_14;
+        case 16: return &lv_font_montserrat_16;
+        case 18: return &lv_font_montserrat_18;
+        case 20: return &lv_font_montserrat_20;
+        case 22: return &lv_font_montserrat_22;
+        case 24: return &lv_font_montserrat_24;
+        case 26: return &lv_font_montserrat_26;
+        case 28: return &lv_font_montserrat_28;
+        case 30: return &lv_font_montserrat_30;
+        case 32: return &lv_font_montserrat_32;
+        case 34: return &lv_font_montserrat_34;
+        case 36: return &lv_font_montserrat_36;
+        case 38: return &lv_font_montserrat_38;
+        case 40: return &lv_font_montserrat_40;
+        case 42: return &lv_font_montserrat_42;
+        case 44: return &lv_font_montserrat_44;
+        case 46: return &lv_font_montserrat_46;
+        default: return &lv_font_montserrat_48;
+    }
+}
+
+// Money in the display currency. Values arrive in USD; until the FX rate is known
+// they stay in USD (never show a wrong number). decimals < 0: 2 below 100, else 0.
+static Fiat shown_fiat() { return (s_cfg.currency != USD && s_st.fx_ok) ? (Fiat)s_cfg.currency : USD; }
+static void money(double usd, int decimals, char *b, size_t n, bool with_prefix = true) {
+    Fiat f = shown_fiat();
+    double v = f == USD ? usd : usd * s_st.fx;
+    if (decimals < 0) decimals = fabs(v) < 100 ? 2 : 0;
+    if (fabs(v) >= 100000) decimals = 0;  // cents are noise at this size (ARS/COP) and cost width
+    fmt_money(v, decimals, with_prefix ? fiat_prefix(f) : "", b, n);
+}
+
+void ui_set_font_size(uint8_t level) {
+    // +4 and up overlaps the fixed-position asset tiles, so "large" stops at +2.
+    static const int DELTA[] = {-2, 0, 2};
+    s_font_delta = DELTA[level < 3 ? level : 1];
+}
+
 static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, const char *txt = "") {
     lv_obj_t *l = lv_label_create(parent);
     lv_obj_set_style_text_font(l, font, 0);
@@ -174,6 +223,14 @@ static void chart_area_cb(lv_event_t *e) {
     lv_draw_mask_remove_id(fade_id);
 }
 
+// Y-axis price references: one label per inner grid line (25/50/75 % of the height),
+// right-aligned just above the line. Edge lines stay unlabeled (the max/min labels sit there).
+#define CHART_DIV_LINES 5
+#define CHART_YREF (CHART_DIV_LINES - 2)
+struct ChartAxis { lv_obj_t *y[CHART_YREF]; };
+static ChartAxis s_axis[2];
+static int s_axis_used = 0;
+
 static lv_obj_t *make_chart(lv_obj_t *parent, lv_chart_series_t **ser, lv_obj_t **max_lbl, lv_obj_t **min_lbl) {
     lv_obj_t *c = lv_chart_create(parent);
     lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, 0);
@@ -185,7 +242,7 @@ static lv_obj_t *make_chart(lv_obj_t *parent, lv_chart_series_t **ser, lv_obj_t 
     lv_obj_set_style_line_color(c, lv_color_hex(0x161d28), 0);
     lv_obj_set_style_line_dash_width(c, 3, 0);
     lv_obj_set_style_line_dash_gap(c, 5, 0);
-    lv_chart_set_div_line_count(c, 4, 0);
+    lv_chart_set_div_line_count(c, CHART_DIV_LINES, 0);
     lv_chart_set_type(c, LV_CHART_TYPE_LINE);
     lv_chart_set_range(c, LV_CHART_AXIS_PRIMARY_Y, 0, 1000);
     lv_obj_set_style_size(c, 0, LV_PART_INDICATOR);
@@ -194,10 +251,21 @@ static lv_obj_t *make_chart(lv_obj_t *parent, lv_chart_series_t **ser, lv_obj_t 
     lv_obj_set_scrollbar_mode(c, LV_SCROLLBAR_MODE_OFF);
     *ser = lv_chart_add_series(c, lv_color_hex(C_UP), LV_CHART_AXIS_PRIMARY_Y);
     lv_obj_add_event_cb(c, chart_area_cb, LV_EVENT_DRAW_PART_BEGIN, NULL);
-    *max_lbl = label(c, &lv_font_montserrat_12, C_TX2);
-    *min_lbl = label(c, &lv_font_montserrat_12, C_TX2);
+    *max_lbl = label(c, FS(12), C_TX2);
+    *min_lbl = label(c, FS(12), C_TX2);
     lv_obj_add_flag(*max_lbl, LV_OBJ_FLAG_IGNORE_LAYOUT);
     lv_obj_add_flag(*min_lbl, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    ChartAxis *ax = &s_axis[s_axis_used++ % 2];
+    for (int i = 0; i < CHART_YREF; ++i) {
+        ax->y[i] = label(c, FS(12), C_DIM);
+        lv_obj_add_flag(ax->y[i], LV_OBJ_FLAG_IGNORE_LAYOUT);
+        // Dark backing so the plotted line passing behind doesn't strike the text through.
+        lv_obj_set_style_bg_color(ax->y[i], lv_color_hex(C_BG), 0);
+        lv_obj_set_style_bg_opa(ax->y[i], LV_OPA_70, 0);
+        lv_obj_set_style_pad_hor(ax->y[i], 3, 0);
+        lv_obj_set_style_radius(ax->y[i], 4, 0);
+    }
+    lv_obj_set_user_data(c, ax);
     return c;
 }
 
@@ -210,6 +278,8 @@ static void fill_chart(lv_obj_t *c, lv_chart_series_t *ser, lv_obj_t *mx_l, lv_o
         lv_label_set_text(mx_l, "Cargando grafico...");
         lv_obj_align(mx_l, LV_ALIGN_CENTER, 0, 0);
         lv_label_set_text(mn_l, "");
+        if (ChartAxis *ax = (ChartAxis *)lv_obj_get_user_data(c))
+            for (int i = 0; i < CHART_YREF; ++i) lv_label_set_text(ax->y[i], "");
         return;
     }
     float mn = v[0], mx = v[0];
@@ -229,18 +299,32 @@ static void fill_chart(lv_obj_t *c, lv_chart_series_t *ser, lv_obj_t *mx_l, lv_o
     lv_obj_update_layout(c);
     lv_coord_t cw = lv_obj_get_content_width(c);
     auto xpos = [&](int i) { return (lv_coord_t)(i * (cw - 1) / (n - 1)); };
-    fmt_usd(mx, mx < 100 ? 2 : 0, b, sizeof b);
+    money(mx, -1, b, sizeof b);
     lv_label_set_text(mx_l, b);
     lv_obj_update_layout(mx_l);
     lv_coord_t lw = lv_obj_get_width(mx_l);
     lv_coord_t x = LV_CLAMP(0, xpos(imx) - lw / 2, cw - lw);
     lv_obj_set_pos(mx_l, x, -16);
-    fmt_usd(mn, mn < 100 ? 2 : 0, b, sizeof b);
+    money(mn, -1, b, sizeof b);
     lv_label_set_text(mn_l, b);
     lv_obj_update_layout(mn_l);
     lw = lv_obj_get_width(mn_l);
     x = LV_CLAMP(0, xpos(imn) - lw / 2, cw - lw);
     lv_obj_set_pos(mn_l, x, lv_obj_get_content_height(c) + 1);
+
+    // Grid line k (0 = top) is drawn at k*h/(DIV-1); the plot maps mn..mx onto 40..960 of 0..1000.
+    if (ChartAxis *ax = (ChartAxis *)lv_obj_get_user_data(c)) {
+        lv_coord_t h = lv_obj_get_content_height(c);
+        for (int i = 0; i < CHART_YREF; ++i) {
+            int k = i + 1;
+            float y = 1000.0f * (1.0f - (float)k / (CHART_DIV_LINES - 1));
+            money(mn + (y - 40.0f) / 920.0f * span, -1, b, sizeof b);
+            lv_label_set_text(ax->y[i], b);
+            lv_obj_update_layout(ax->y[i]);
+            lv_obj_set_pos(ax->y[i], cw - lv_obj_get_width(ax->y[i]),
+                           (lv_coord_t)(h * k / (CHART_DIV_LINES - 1)) - lv_obj_get_height(ax->y[i]) - 1);
+        }
+    }
 }
 
 static Header make_header(lv_obj_t *tile, const char *title) {
@@ -248,12 +332,12 @@ static Header make_header(lv_obj_t *tile, const char *title) {
     lv_obj_t *row = box(tile);
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_set_height(row, 22);
-    h.title = label(row, &lv_font_montserrat_14, C_TX2, title);
+    h.title = label(row, FS(14), C_TX2, title);
     lv_obj_set_style_text_letter_space(h.title, 1, 0);
     lv_obj_align(h.title, LV_ALIGN_LEFT_MID, 0, 0);
-    h.batt = label(row, &lv_font_montserrat_14, C_TX2, "");
+    h.batt = label(row, FS(14), C_TX2, "");
     lv_obj_align(h.batt, LV_ALIGN_RIGHT_MID, 0, 0);
-    h.status = label(row, &lv_font_montserrat_14, C_DIM, "");
+    h.status = label(row, FS(14), C_DIM, "");
     lv_obj_align_to(h.status, h.batt, LV_ALIGN_OUT_LEFT_MID, -10, 0);
     return h;
 }
@@ -262,7 +346,7 @@ static lv_obj_t *make_footer(lv_obj_t *tile, int page) {
     lv_obj_t *row = box(tile);
     lv_obj_set_width(row, lv_pct(100));
     lv_obj_set_height(row, 18);
-    lv_obj_t *l = label(row, &lv_font_montserrat_12, C_DIM, "");
+    lv_obj_t *l = label(row, FS(12), C_DIM, "");
     lv_obj_align(l, LV_ALIGN_LEFT_MID, 0, 0);
     lv_obj_t *dots = flex(row, LV_FLEX_FLOW_ROW, 5);
     lv_obj_set_flex_align(dots, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
@@ -320,14 +404,14 @@ static void on_refresh(lv_event_t *) {
 }
 
 // ── build ───────────────────────────────────────────────────────────────────
-static const char *RANGE_MAP[] = {"24H", "7D", "30D", ""};
+static const char *RANGE_MAP[] = {"1H", "12H", "24H", "7D", "30D", ""};
 static const char *ASSET_MAP[] = {"BTC", "ETH", "SOL", ""};
 
 static void build_dashboard(lv_obj_t *t) {
     s_hdr[0] = make_header(t, "CRYPTO WALLET");
     spacer(t, 8);
-    label(t, &lv_font_montserrat_14, C_TX2, "Valor total (USD)");
-    d_total = label(t, s_landscape ? &lv_font_montserrat_48 : &lv_font_montserrat_46, C_TX, "--");
+    d_total_title = label(t, FS(14), C_TX2, "Valor total (USD)");
+    d_total = label(t, s_landscape ? FS(48) : FS(46), C_TX, "--");
     lv_obj_add_flag(d_total, LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(d_total, on_refresh, LV_EVENT_LONG_PRESSED, NULL);
 
@@ -336,12 +420,12 @@ static void build_dashboard(lv_obj_t *t) {
     lv_obj_t *pr = flex(row, LV_FLEX_FLOW_ROW, 10);
     lv_obj_set_flex_align(pr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_align(pr, LV_ALIGN_LEFT_MID, 0, 0);
-    d_pill = pill(pr, &d_pill_lbl, &lv_font_montserrat_16);
-    label(pr, &lv_font_montserrat_14, C_DIM, "24 h");
+    d_pill = pill(pr, &d_pill_lbl, FS(16));
+    label(pr, FS(14), C_DIM, "24 h");
     d_range = lv_btnmatrix_create(row);
     lv_btnmatrix_set_map(d_range, RANGE_MAP);
-    style_segmented(d_range, &lv_font_montserrat_14);
-    lv_obj_set_size(d_range, 150, 30);
+    style_segmented(d_range, FS(14));
+    lv_obj_set_size(d_range, 220 + 5 * s_font_delta, 30);
     lv_obj_align(d_range, LV_ALIGN_RIGHT_MID, 0, 0);
     lv_btnmatrix_set_btn_ctrl(d_range, s_dash_range, LV_BTNMATRIX_CTRL_CHECKED);
     lv_obj_add_event_cb(d_range, on_dash_range, LV_EVENT_VALUE_CHANGED, NULL);
@@ -380,31 +464,31 @@ static void build_dashboard(lv_obj_t *t) {
         if (s_landscape) {
             lv_obj_set_flex_grow(tl.card, 1);
             lv_obj_set_height(tl.card, 92);
-            lv_obj_t *ic = icon(tl.card, (Asset)a, 22, &lv_font_montserrat_12);
+            lv_obj_t *ic = icon(tl.card, (Asset)a, 22, FS(12));
             lv_obj_align(ic, LV_ALIGN_TOP_LEFT, 0, 0);
-            lv_obj_t *sym = label(tl.card, &lv_font_montserrat_16, C_TX, asset_symbol((Asset)a));
+            lv_obj_t *sym = label(tl.card, FS(16), C_TX, asset_symbol((Asset)a));
             lv_obj_align(sym, LV_ALIGN_TOP_LEFT, 30, 2);
-            tl.pct = label(tl.card, &lv_font_montserrat_12, C_DIM, "");
+            tl.pct = label(tl.card, FS(12), C_DIM, "");
             lv_obj_align(tl.pct, LV_ALIGN_TOP_RIGHT, 0, 4);
-            tl.value = label(tl.card, &lv_font_montserrat_22, C_TX, "--");
+            tl.value = label(tl.card, FS(22), C_TX, "--");
             lv_obj_align(tl.value, LV_ALIGN_LEFT_MID, 0, 6);
-            tl.amount = label(tl.card, &lv_font_montserrat_12, C_TX2, "");
+            tl.amount = label(tl.card, FS(12), C_TX2, "");
             lv_obj_align(tl.amount, LV_ALIGN_BOTTOM_LEFT, 0, 0);
-            tl.chg = label(tl.card, &lv_font_montserrat_12, C_DIM, "");
+            tl.chg = label(tl.card, FS(12), C_DIM, "");
             lv_obj_align(tl.chg, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
         } else {
             lv_obj_set_size(tl.card, lv_pct(100), 62);
-            lv_obj_t *ic = icon(tl.card, (Asset)a, 38, &lv_font_montserrat_18);
+            lv_obj_t *ic = icon(tl.card, (Asset)a, 38, FS(18));
             lv_obj_align(ic, LV_ALIGN_LEFT_MID, 0, 0);
-            lv_obj_t *nm = label(tl.card, &lv_font_montserrat_18, C_TX, asset_name((Asset)a));
+            lv_obj_t *nm = label(tl.card, FS(18), C_TX, asset_name((Asset)a));
             lv_obj_align(nm, LV_ALIGN_TOP_LEFT, 50, 0);
-            tl.amount = label(tl.card, &lv_font_montserrat_14, C_TX2, "");
+            tl.amount = label(tl.card, FS(14), C_TX2, "");
             lv_obj_align(tl.amount, LV_ALIGN_BOTTOM_LEFT, 50, 0);
-            tl.value = label(tl.card, &lv_font_montserrat_20, C_TX, "--");
+            tl.value = label(tl.card, FS(20), C_TX, "--");
             lv_obj_align(tl.value, LV_ALIGN_TOP_RIGHT, 0, 0);
-            tl.chg = label(tl.card, &lv_font_montserrat_14, C_DIM, "");
+            tl.chg = label(tl.card, FS(14), C_DIM, "");
             lv_obj_align(tl.chg, LV_ALIGN_BOTTOM_RIGHT, 0, 0);
-            tl.pct = label(tl.card, &lv_font_montserrat_14, C_DIM, "");
+            tl.pct = label(tl.card, FS(14), C_DIM, "");
             lv_obj_align(tl.pct, LV_ALIGN_BOTTOM_RIGHT, -70, 0);
         }
     }
@@ -416,7 +500,7 @@ static void build_detail(lv_obj_t *t) {
     s_hdr[1] = make_header(t, "BITCOIN");
     t_sel = lv_btnmatrix_create(lv_obj_get_parent(s_hdr[1].title));
     lv_btnmatrix_set_map(t_sel, ASSET_MAP);
-    style_segmented(t_sel, &lv_font_montserrat_12);
+    style_segmented(t_sel, FS(12));
     lv_obj_set_size(t_sel, 150, 22);
     lv_obj_align(t_sel, LV_ALIGN_CENTER, s_landscape ? 0 : 10, 0);
     lv_btnmatrix_set_btn_ctrl(t_sel, s_det_asset, LV_BTNMATRIX_CTRL_CHECKED);
@@ -426,13 +510,13 @@ static void build_detail(lv_obj_t *t) {
 
     lv_obj_t *row = box(t);
     lv_obj_set_size(row, lv_pct(100), s_landscape ? 84 : 128);
-    t_icon = icon(row, BTC, 56, &lv_font_montserrat_28, &t_icon_lbl);
+    t_icon = icon(row, BTC, 56, FS(28), &t_icon_lbl);
     lv_obj_align(t_icon, LV_ALIGN_TOP_LEFT, 0, 12);
     lv_obj_t *col = flex(row, LV_FLEX_FLOW_COLUMN, 0);
     lv_obj_align(col, LV_ALIGN_TOP_LEFT, 72, 0);
-    label(col, &lv_font_montserrat_14, C_TX2, "Tu posicion");
-    t_value = label(col, &lv_font_montserrat_38, C_TX, "--");
-    t_amount = label(col, &lv_font_montserrat_14, C_TX2, "");
+    label(col, FS(14), C_TX2, "Tu posicion");
+    t_value = label(col, FS(38), C_TX, "--");
+    t_amount = label(col, FS(14), C_TX2, "");
     lv_obj_t *pc = flex(row, s_landscape ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW, s_landscape ? 2 : 10);
     if (s_landscape) {
         lv_obj_set_flex_align(pc, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
@@ -441,9 +525,9 @@ static void build_detail(lv_obj_t *t) {
         lv_obj_set_flex_align(pc, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
         lv_obj_align(pc, LV_ALIGN_TOP_LEFT, 72, 92);
     }
-    label(pc, &lv_font_montserrat_14, C_TX2, "Precio");
-    t_price = label(pc, &lv_font_montserrat_24, C_TX, "--");
-    t_pill = pill(pc, &t_pill_lbl, &lv_font_montserrat_14);
+    label(pc, FS(14), C_TX2, "Precio");
+    t_price = label(pc, FS(24), C_TX, "--");
+    t_pill = pill(pc, &t_pill_lbl, FS(14));
 
     t_chart = make_chart(t, &t_ser, &t_max, &t_min);
     lv_obj_set_width(t_chart, lv_pct(100));
@@ -453,12 +537,12 @@ static void build_detail(lv_obj_t *t) {
     lv_obj_set_size(bot, lv_pct(100), s_landscape ? 34 : 64);
     t_range = lv_btnmatrix_create(bot);
     lv_btnmatrix_set_map(t_range, RANGE_MAP);
-    style_segmented(t_range, &lv_font_montserrat_14);
-    lv_obj_set_size(t_range, 140, 30);
+    style_segmented(t_range, FS(14));
+    lv_obj_set_size(t_range, 210 + 5 * s_font_delta, 30);
     lv_obj_align(t_range, s_landscape ? LV_ALIGN_LEFT_MID : LV_ALIGN_TOP_LEFT, 0, 0);
     lv_btnmatrix_set_btn_ctrl(t_range, s_det_range, LV_BTNMATRIX_CTRL_CHECKED);
     lv_obj_add_event_cb(t_range, on_det_range, LV_EVENT_VALUE_CHANGED, NULL);
-    t_hilo = label(bot, &lv_font_montserrat_14, C_TX2, "");
+    t_hilo = label(bot, FS(14), C_TX2, "");
     lv_obj_set_style_text_align(t_hilo, LV_TEXT_ALIGN_RIGHT, 0);
     lv_label_set_recolor(t_hilo, true);
     lv_obj_align(t_hilo, s_landscape ? LV_ALIGN_RIGHT_MID : LV_ALIGN_BOTTOM_LEFT, 0, 0);
@@ -493,9 +577,9 @@ static void build_distribution(lv_obj_t *t) {
     lv_obj_t *center = flex(donut, LV_FLEX_FLOW_COLUMN, 2);
     lv_obj_set_flex_align(center, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_center(center);
-    label(center, &lv_font_montserrat_14, C_TX2, "Total");
-    p_total = label(center, &lv_font_montserrat_26, C_TX, "--");
-    p_total_chg = label(center, &lv_font_montserrat_14, C_DIM, "");
+    label(center, FS(14), C_TX2, "Total");
+    p_total = label(center, FS(26), C_TX, "--");
+    p_total_chg = label(center, FS(14), C_DIM, "");
 
     lv_obj_t *leg = flex(row, LV_FLEX_FLOW_COLUMN, 16);
     lv_obj_set_flex_grow(leg, s_landscape ? 1 : 0);
@@ -503,13 +587,13 @@ static void build_distribution(lv_obj_t *t) {
     for (int a = 0; a < ASSET_COUNT; ++a) {
         lv_obj_t *it = box(leg);
         lv_obj_set_size(it, lv_pct(100), 40);
-        lv_obj_t *ic = icon(it, (Asset)a, 32, &lv_font_montserrat_16);
+        lv_obj_t *ic = icon(it, (Asset)a, 32, FS(16));
         lv_obj_align(ic, LV_ALIGN_LEFT_MID, 0, 0);
-        p_leg_name[a] = label(it, &lv_font_montserrat_16, C_TX, asset_name((Asset)a));
+        p_leg_name[a] = label(it, FS(16), C_TX, asset_name((Asset)a));
         lv_obj_align(p_leg_name[a], LV_ALIGN_TOP_LEFT, 44, 0);
-        p_leg_val[a] = label(it, &lv_font_montserrat_14, C_TX2, "");
+        p_leg_val[a] = label(it, FS(14), C_TX2, "");
         lv_obj_align(p_leg_val[a], LV_ALIGN_BOTTOM_LEFT, 44, 0);
-        p_leg_pct[a] = label(it, &lv_font_montserrat_16, C_TX, "");
+        p_leg_pct[a] = label(it, FS(16), C_TX, "");
         lv_obj_align(p_leg_pct[a], LV_ALIGN_TOP_RIGHT, 0, 0);
     }
 
@@ -530,9 +614,9 @@ static void build_distribution(lv_obj_t *t) {
         lv_obj_set_flex_flow(c, LV_FLEX_FLOW_COLUMN);
         char b[24];
         snprintf(b, sizeof b, "WALLETS %s", asset_symbol((Asset)a));
-        lv_obj_t *h = label(c, &lv_font_montserrat_12, C_DIM, b);
+        lv_obj_t *h = label(c, FS(12), C_DIM, b);
         lv_obj_set_style_text_letter_space(h, 1, 0);
-        p_wallet_lbl[a] = label(c, &lv_font_montserrat_12, C_TX, "");
+        p_wallet_lbl[a] = label(c, FS(12), C_TX, "");
         lv_label_set_recolor(p_wallet_lbl[a], true);
         lv_obj_set_style_text_line_space(p_wallet_lbl[a], 3, 0);
     }
@@ -549,10 +633,10 @@ static void build_setup() {
     lv_obj_set_flex_flow(s_setup, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_style_pad_row(s_setup, 10, 0);
     lv_obj_t *icons = flex(s_setup, LV_FLEX_FLOW_ROW, 8);
-    for (int a = 0; a < ASSET_COUNT; ++a) icon(icons, (Asset)a, 34, &lv_font_montserrat_18);
+    for (int a = 0; a < ASSET_COUNT; ++a) icon(icons, (Asset)a, 34, FS(18));
     spacer(s_setup, 4);
-    label(s_setup, &lv_font_montserrat_32, C_TX, "Crypto Wallet");
-    lv_obj_t *sub = label(s_setup, &lv_font_montserrat_16, C_TX2, "Configura el dispositivo desde tu computadora:");
+    label(s_setup, FS(32), C_TX, "Crypto Wallet");
+    lv_obj_t *sub = label(s_setup, FS(16), C_TX2, "Configura el dispositivo desde tu computadora:");
     lv_label_set_long_mode(sub, LV_LABEL_LONG_WRAP);
     lv_obj_set_width(sub, lv_pct(100));
     spacer(s_setup, 4);
@@ -569,16 +653,87 @@ static void build_setup() {
         lv_obj_set_style_bg_color(n, lv_color_hex(C_CARD2), 0);
         char b[4];
         snprintf(b, sizeof b, "%d", i + 1);
-        lv_obj_center(label(n, &lv_font_montserrat_14, C_TX, b));
-        lv_obj_t *l = label(r, &lv_font_montserrat_18, C_TX, steps[i]);
+        lv_obj_center(label(n, FS(14), C_TX, b));
+        lv_obj_t *l = label(r, FS(18), C_TX, steps[i]);
         lv_label_set_long_mode(l, LV_LABEL_LONG_WRAP);
         lv_obj_set_width(l, W - 56 - 42);
         lv_obj_align(l, LV_ALIGN_LEFT_MID, 42, 0);
     }
     lv_obj_t *g = box(s_setup);
     lv_obj_set_flex_grow(g, 1);
-    s_setup_id = label(s_setup, &lv_font_montserrat_14, C_DIM, "");
+    s_setup_id = label(s_setup, FS(14), C_DIM, "");
     lv_obj_add_flag(s_setup, LV_OBJ_FLAG_HIDDEN);
+}
+
+// Boot splash: a Bitcoin mark (orange disc, "B" with the two strokes of the currency
+// sign), the product name, the three assets and a spinner. Drawn with LVGL primitives.
+static void build_splash() {
+    s_splash = box(lv_scr_act());
+    lv_obj_set_size(s_splash, W, H);
+    lv_obj_set_style_bg_opa(s_splash, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(s_splash, lv_color_hex(C_BG), 0);
+
+    const lv_coord_t D = s_landscape ? 132 : 150;
+    lv_obj_t *coin = box(s_splash);
+    lv_obj_set_size(coin, D, D);
+    lv_obj_set_style_radius(coin, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(coin, LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_color(coin, lv_color_hex(ASSET_COL[BTC]), 0);
+    lv_obj_set_style_shadow_width(coin, 60, 0);
+    lv_obj_set_style_shadow_color(coin, lv_color_hex(ASSET_COL[BTC]), 0);
+    lv_obj_set_style_shadow_opa(coin, LV_OPA_40, 0);
+    lv_obj_align(coin, LV_ALIGN_CENTER, 0, s_landscape ? -58 : -80);
+    lv_obj_t *b = label(coin, &lv_font_montserrat_48, 0xffffff, "B");
+    lv_obj_center(b);
+    lv_obj_update_layout(coin);
+    // The two vertical strokes of the bitcoin sign, above and below the B's stem.
+    lv_coord_t bw = lv_obj_get_width(b), bh = lv_obj_get_height(b);
+    for (int i = 0; i < 2; ++i)
+        for (int k = 0; k < 2; ++k) {
+            lv_obj_t *s = box(coin);
+            lv_obj_set_size(s, 5, 12);
+            lv_obj_set_style_radius(s, 2, 0);
+            lv_obj_set_style_bg_opa(s, LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(s, lv_color_hex(0xffffff), 0);
+            lv_obj_align(s, LV_ALIGN_CENTER, -bw / 2 + 9 + i * 12, (k ? 1 : -1) * (bh / 2 - 2));
+        }
+    lv_obj_t *t = label(s_splash, FS(32), C_TX, "Crypto Wallet");
+    lv_obj_align_to(t, coin, LV_ALIGN_OUT_BOTTOM_MID, 0, 26);
+    lv_obj_t *sub = label(s_splash, FS(14), C_TX2, "BTC  -  ETH  -  SOL");
+    lv_obj_set_style_text_letter_space(sub, 2, 0);
+    lv_obj_align_to(sub, t, LV_ALIGN_OUT_BOTTOM_MID, 0, 6);
+    lv_obj_t *sp = lv_spinner_create(s_splash, 1100, 70);
+    lv_obj_set_size(sp, 34, 34);
+    lv_obj_set_style_arc_width(sp, 4, 0);
+    lv_obj_set_style_arc_width(sp, 4, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(sp, lv_color_hex(C_CARD2), 0);
+    lv_obj_set_style_arc_color(sp, lv_color_hex(ASSET_COL[BTC]), LV_PART_INDICATOR);
+    lv_obj_align(sp, LV_ALIGN_BOTTOM_MID, 0, s_landscape ? -30 : -48);
+}
+
+// Price-drop alert: full-screen red, pulsing, for a few seconds. Tap to dismiss.
+// Pulses between two solid reds (stays opaque so the dashboard never bleeds through).
+static void alert_pulse_cb(void *obj, int32_t v) {
+    lv_obj_set_style_bg_color((lv_obj_t *)obj, lv_color_mix(lv_color_hex(0xdc2626), lv_color_hex(0x7f1d1d), (uint8_t)v), 0);
+}
+static void alert_tap_cb(lv_event_t *) { lv_anim_del(s_alert, alert_pulse_cb); lv_obj_add_flag(s_alert, LV_OBJ_FLAG_HIDDEN); s_alert_until = 0; }
+
+static void build_alert() {
+    s_alert = box(lv_scr_act());
+    lv_obj_set_size(s_alert, W, H);
+    lv_obj_set_style_bg_color(s_alert, lv_color_hex(0xb91c1c), 0);
+    lv_obj_set_style_bg_opa(s_alert, LV_OPA_COVER, 0);
+    lv_obj_add_flag(s_alert, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_alert, alert_tap_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_set_flex_flow(s_alert, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(s_alert, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(s_alert, 8, 0);
+    lv_obj_t *t = label(s_alert, FS(22), 0xffffff, LV_SYMBOL_WARNING "  CAIDA DE PRECIO");
+    lv_obj_set_style_text_letter_space(t, 2, 0);
+    s_alert_coin = label(s_alert, FS(32), 0xffffff, "");
+    s_alert_pct = label(s_alert, &lv_font_montserrat_48, 0xffffff, "");
+    s_alert_price = label(s_alert, FS(20), 0xfee2e2, "");
+    lv_obj_add_flag(s_alert, LV_OBJ_FLAG_HIDDEN);
 }
 
 void ui_init(ui_clock_fn now_ms) {
@@ -607,9 +762,11 @@ void ui_init(ui_clock_fn now_ms) {
     lv_obj_set_style_radius(s_toast, 12, 0);
     lv_obj_set_style_pad_hor(s_toast, 16, 0);
     lv_obj_set_style_pad_ver(s_toast, 10, 0);
-    label(s_toast, &lv_font_montserrat_16, C_TX, "");
+    label(s_toast, FS(16), C_TX, "");
     lv_obj_align(s_toast, LV_ALIGN_BOTTOM_MID, 0, -34);
     lv_obj_add_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
+    build_alert();
+    build_splash();  // last: on top of everything; visible until ui_show_splash(false)
 }
 
 // ── render ──────────────────────────────────────────────────────────────────
@@ -629,8 +786,10 @@ static void render_dashboard() {
     char b[40];
     bool have = any_price() && any_balance();
     double total = portfolio_total(s_st), prev = portfolio_total_prev24(s_st);
-    if (have) fmt_usd(total, 2, b, sizeof b); else snprintf(b, sizeof b, "$ --");
+    if (have) money(total, 2, b, sizeof b); else snprintf(b, sizeof b, "--");
     lv_label_set_text(d_total, b);
+    snprintf(b, sizeof b, "Valor total (%s)", fiat_code(shown_fiat()));
+    lv_label_set_text(d_total_title, b);
     set_pill(d_pill, d_pill_lbl, prev > 0 ? (total / prev - 1) * 100 : 0, have && prev > 0);
 
     // portfolio series = sum(close_i * current balance)
@@ -666,7 +825,7 @@ static void render_dashboard() {
         else lv_obj_clear_flag(d_alloc[a], LV_OBJ_FLAG_HIDDEN);
         Tile &tl = d_tiles[a];
         bool has_wallet = s_cfg.wallet_count[a] > 0;
-        if (has_wallet && as.price_ok) fmt_usd(v, 0, b, sizeof b); else snprintf(b, sizeof b, "--");
+        if (has_wallet && as.price_ok) money(v, 0, b, sizeof b); else snprintf(b, sizeof b, "--");
         lv_label_set_text(tl.value, b);
         char amt[24];
         fmt_amount(as.balance, amt, sizeof amt);
@@ -692,22 +851,26 @@ static void render_detail() {
 
     double total = portfolio_total(s_st), v = asset_value(s_st, a);
     bool has_wallet = s_cfg.wallet_count[a] > 0;
-    if (has_wallet && as.price_ok) fmt_usd(v, 2, b, sizeof b); else snprintf(b, sizeof b, "--");
+    if (has_wallet && as.price_ok) money(v, 2, b, sizeof b); else snprintf(b, sizeof b, "--");
     lv_label_set_text(t_value, b);
     fmt_amount(as.balance, amt, sizeof amt);
     if (!has_wallet) snprintf(b, sizeof b, "Sin wallet %s configurada", asset_symbol(a));
-    else snprintf(b, sizeof b, "%s %s  -  %.1f%% de la cartera", amt, asset_symbol(a), total > 0 ? v / total * 100 : 0);
+    else if (as.staked > 0) {
+        char st[24];
+        fmt_amount(as.staked, st, sizeof st);
+        snprintf(b, sizeof b, "%s %s (%s en staking)  -  %.1f%%", amt, asset_symbol(a), st, total > 0 ? v / total * 100 : 0);
+    } else snprintf(b, sizeof b, "%s %s  -  %.1f%% de la cartera", amt, asset_symbol(a), total > 0 ? v / total * 100 : 0);
     lv_label_set_text(t_amount, b);
-    if (as.price_ok) fmt_usd(as.price, 2, b, sizeof b); else snprintf(b, sizeof b, "--");
+    if (as.price_ok) money(as.price, 2, b, sizeof b); else snprintf(b, sizeof b, "--");
     lv_label_set_text(t_price, b);
     set_pill(t_pill, t_pill_lbl, as.change_pct, as.price_ok);
     fill_chart(t_chart, t_ser, t_max, t_min, as.chart[s_det_range], as.chart_n[s_det_range], ASSET_COL[a]);
     if (as.price_ok) {
         char hi[20], lo[20];
-        int dec = as.price < 100 ? 2 : 0;
-        fmt_usd(as.high24, dec, hi, sizeof hi);
-        fmt_usd(as.low24, dec, lo, sizeof lo);
-        snprintf(b, sizeof b, "24h  max #f1f5f9 %s#  min #f1f5f9 %s#", hi, lo);
+        int dec = -1;  // auto, on the converted value
+        money(as.high24, dec, hi, sizeof hi, false);  // currency prefix once, on the low end
+        money(as.low24, dec, lo, sizeof lo);
+        snprintf(b, sizeof b, "24h  #f1f5f9 %s - %s#", lo, hi);
         lv_label_set_text(t_hilo, b);
     } else {
         lv_label_set_text(t_hilo, "");
@@ -718,7 +881,7 @@ static void render_distribution() {
     char b[48];
     double total = portfolio_total(s_st), prev = portfolio_total_prev24(s_st);
     bool have = any_price() && any_balance() && total > 0;
-    if (have) fmt_usd(total, 0, b, sizeof b); else snprintf(b, sizeof b, "--");
+    if (have) money(total, 0, b, sizeof b); else snprintf(b, sizeof b, "--");
     lv_label_set_text(p_total, b);
     if (have && prev > 0) {
         double pct = (total / prev - 1) * 100;
@@ -739,7 +902,7 @@ static void render_distribution() {
         snprintf(b, sizeof b, "%.1f%%", share * 100);
         lv_label_set_text(p_leg_pct[a], have ? b : "--");
         char usd[20], chg[16];
-        fmt_usd(v, 0, usd, sizeof usd);
+        money(v, 0, usd, sizeof usd);
         const AssetState &as = s_st.assets[a];
         fmt_pct(as.change_pct, chg, sizeof chg);
         snprintf(b, sizeof b, "%s   #%06x %s#", usd, (unsigned)(as.change_pct >= 0 ? C_UP : C_DN), chg);
@@ -839,6 +1002,7 @@ void ui_tick() {
     } else snprintf(foot, sizeof foot, "Esperando datos...");
     for (int i = 0; i < 3; ++i) lv_label_set_text(s_footer[i], foot);
 
+    if (s_alert_until && (int32_t)(now - s_alert_until) > 0) alert_tap_cb(nullptr);
     if (s_toast_until && (int32_t)(now - s_toast_until) > 0) {
         lv_obj_add_flag(s_toast, LV_OBJ_FLAG_HIDDEN);
         s_toast_until = 0;
@@ -852,6 +1016,35 @@ void ui_set_battery(int pct, bool charging, bool on_battery) {
 }
 
 void ui_set_refresh_cb(void (*cb)()) { s_refresh_cb = cb; }
+
+void ui_show_drop_alert(Asset a, double change_pct, uint32_t ms) {
+    char b[48];
+    lv_label_set_text(s_alert_coin, asset_name(a));
+    snprintf(b, sizeof b, "%.1f%%", change_pct);
+    lv_label_set_text(s_alert_pct, b);
+    char p[24];
+    money(s_st.assets[a].price, 2, p, sizeof p);
+    snprintf(b, sizeof b, "%s  -  en 24 h", p);
+    lv_label_set_text(s_alert_price, b);
+    lv_obj_clear_flag(s_alert, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_move_foreground(s_alert);
+    if (!lv_obj_has_flag(s_splash, LV_OBJ_FLAG_HIDDEN)) lv_obj_move_foreground(s_splash);
+    lv_anim_t an;
+    lv_anim_init(&an);
+    lv_anim_set_var(&an, s_alert);
+    lv_anim_set_exec_cb(&an, alert_pulse_cb);
+    lv_anim_set_values(&an, 0, 255);
+    lv_anim_set_time(&an, 450);
+    lv_anim_set_playback_time(&an, 450);
+    lv_anim_set_repeat_count(&an, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&an);
+    s_alert_until = (s_now ? s_now() : 0) + ms;
+}
+
+void ui_show_splash(bool show) {
+    if (show) { lv_obj_clear_flag(s_splash, LV_OBJ_FLAG_HIDDEN); lv_obj_move_foreground(s_splash); }
+    else lv_obj_add_flag(s_splash, LV_OBJ_FLAG_HIDDEN);
+}
 
 void ui_show_setup(bool show, const char *device_id) {
     if (show) {

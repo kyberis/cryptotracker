@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Crypto Wallet Leaf · Configurador</title>
+<title>Crypto Wallet Leaf · Configurator</title>
 <style>
   :root {
     --bg: #07090d; --panel: #0f141c; --panel2: #161d28; --line: #232c3a;
@@ -74,116 +74,154 @@
 <body>
 <header>
   <div class="coins"><span class="coin btc">B</span><span class="coin eth">E</span><span class="coin sol">S</span></div>
-  <h1>Crypto Wallet Leaf · Configurador</h1>
+  <h1>Crypto Wallet Leaf · Configurator</h1>
   <div class="grow"></div>
-  <span id="connBadge" class="badge">Desconectado</span>
-  <button id="btnConnect" class="primary">Conectar por USB</button>
+  <span id="connBadge" class="badge">Disconnected</span>
+  <button id="btnConnect" class="primary">Connect via USB</button>
 </header>
 
 <main>
   <section id="unsupported" class="hero hidden">
-    <h2>Navegador no compatible</h2>
-    <p>Este configurador habla con el dispositivo por USB usando <b>Web Serial</b>, disponible en <b>Google Chrome</b>, <b>Microsoft Edge</b>, Brave u Opera (escritorio). Abre esta página en uno de ellos.</p>
+    <h2>Unsupported browser</h2>
+    <p>This configurator talks to the device over USB using <b>Web Serial</b>, available in <b>Google Chrome</b>, <b>Microsoft Edge</b>, Brave or Opera (desktop). Open this page in one of them.</p>
   </section>
 
   <section id="intro" class="hero">
-    <h2>Conecta tu T4-S3</h2>
-    <p>Enchufa el dispositivo por USB-C, pulsa <b>Conectar por USB</b> y elige el puerto (suele llamarse “USB JTAG/serial debug unit” o “ESP32-S3”). Tus claves privadas nunca se piden: solo direcciones públicas.</p>
-    <button id="btnConnect2" class="primary">Conectar por USB</button>
+    <h2>Connect your T4-S3</h2>
+    <p>Plug the device in over USB-C, press <b>Connect via USB</b> and pick the port (usually called “USB JTAG/serial debug unit” or “ESP32-S3”). Your private keys are never asked for: only public addresses.</p>
+    <button id="btnConnect2" class="primary">Connect via USB</button>
   </section>
 
   <div id="app" class="hidden" style="display:grid;gap:20px">
     <section>
-      <h2>Estado del dispositivo <span id="devId" class="badge mono"></span></h2>
+      <h2>Device status <span id="devId" class="badge mono"></span></h2>
       <p class="hint" id="devInfo"></p>
       <div class="status-grid">
         <div class="stat"><div class="k">WiFi</div><div class="v" id="stWifi">—</div></div>
-        <div class="stat"><div class="k">Valor total</div><div class="v" id="stTotal">—</div></div>
-        <div class="stat"><div class="k">Saldos leídos</div><div class="v" id="stBal">—</div></div>
-        <div class="stat"><div class="k">Próxima lectura</div><div class="v" id="stNext">—</div></div>
+        <div class="stat"><div class="k">Total value</div><div class="v" id="stTotal">—</div></div>
+        <div class="stat"><div class="k">Balances read</div><div class="v" id="stBal">—</div></div>
+        <div class="stat"><div class="k">Next read</div><div class="v" id="stNext">—</div></div>
       </div>
-      <table id="stTable"><thead><tr><th>Activo</th><th>Wallet</th><th class="num">Saldo</th><th class="num">Precio</th><th class="num">Valor USD</th></tr></thead><tbody></tbody></table>
+      <table id="stTable"><thead><tr><th>Asset</th><th>Wallet</th><th class="num">Balance</th><th class="num">Price</th><th class="num">Value</th></tr></thead><tbody></tbody></table>
       <div class="actions" style="margin-top:14px">
-        <button id="btnRefresh" class="small">Leer saldos ahora</button>
-        <button id="btnReboot" class="small">Reiniciar</button>
+        <button id="btnRefresh" class="small">Read balances now</button>
+        <button id="btnReboot" class="small">Reboot</button>
+        <button id="btnTestAlert" class="small">Test alert</button>
+        <button id="btnPowerOff" class="small">Power off</button>
         <div class="grow"></div>
-        <button id="btnFactory" class="small danger">Restablecer de fábrica</button>
+        <button id="btnFactory" class="small danger">Factory reset</button>
       </div>
     </section>
 
     <section>
       <h2>WiFi</h2>
-      <p class="hint">Red de 2,4 GHz a la que se conectará el dispositivo para leer saldos y precios.</p>
+      <p class="hint">2.4 GHz network the device will join to read balances and prices.</p>
       <div class="row">
         <div>
-          <label for="ssid">Red (SSID)</label>
+          <label for="ssid">Network (SSID)</label>
           <div style="display:flex;gap:8px">
-            <input id="ssid" list="ssidList" autocomplete="off" placeholder="Nombre de tu WiFi">
-            <button id="btnScan" class="icon" title="Buscar redes">Buscar</button>
+            <input id="ssid" list="ssidList" autocomplete="off" placeholder="Your WiFi name">
+            <button id="btnScan" class="icon" title="Scan for networks">Scan</button>
           </div>
           <datalist id="ssidList"></datalist>
         </div>
         <div>
-          <label for="pass">Contraseña</label>
-          <input id="pass" type="password" autocomplete="new-password" placeholder="Contraseña del WiFi">
+          <label for="pass">Password</label>
+          <input id="pass" type="password" autocomplete="new-password" placeholder="WiFi password">
         </div>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center;margin-top:12px">
+        <button id="btnWifiTest" class="small">Test connection</button>
+        <div id="wifiMsg" class="msg"></div>
       </div>
     </section>
 
     <section>
       <h2>Wallets</h2>
-      <p class="hint">Direcciones <b>públicas</b> de donde el dispositivo leerá la cantidad de BTC, ETH y SOL (hasta 4 por moneda; se suman). Pulsa <b>Comprobar</b> para validar la dirección y ver su saldo actual.</p>
+      <p class="hint"><b>Public</b> addresses the device reads BTC, ETH and SOL amounts from (up to 4 per coin; they are added up). Press <b>Check</b> to validate an address and see its current balance.<br>Staking: ETH staking is added automatically (Trezor/Everstake, stETH, wstETH, rETH, cbETH). For SOL, add your <b>stake account</b> address as another SOL wallet (you can find it in Trezor Suite or on Solscan).</p>
       <div id="wallets"></div>
     </section>
 
     <section>
-      <h2>Preferencias</h2>
+      <h2>Preferences</h2>
       <div class="row3" style="margin-top:12px">
         <div>
-          <label for="interval">Leer saldos cada</label>
+          <label for="interval">Read balances every</label>
           <select id="interval">
-            <option value="1">1 minuto</option><option value="2">2 minutos</option><option value="5">5 minutos</option>
-            <option value="10">10 minutos</option><option value="15">15 minutos</option><option value="30">30 minutos</option><option value="60">60 minutos</option>
+            <option value="1">1 minute</option><option value="2">2 minutes</option><option value="5">5 minutes</option>
+            <option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">60 minutes</option>
           </select>
         </div>
         <div>
-          <label for="rotation">Orientación</label>
+          <label for="rotation">Orientation</label>
           <select id="rotation">
-            <option value="1">Horizontal (USB-C a la izquierda)</option>
-            <option value="3">Horizontal (USB-C a la derecha)</option>
-            <option value="0">Vertical (USB-C abajo)</option>
-            <option value="2">Vertical (USB-C arriba)</option>
+            <option value="1">Landscape (USB-C on the left)</option>
+            <option value="3">Landscape (USB-C on the right)</option>
+            <option value="0">Portrait (USB-C at the bottom)</option>
+            <option value="2">Portrait (USB-C at the top)</option>
           </select>
         </div>
         <div>
-          <label for="tz">Zona horaria (reloj)</label>
+          <label for="tz">Time zone (clock)</label>
           <select id="tz"></select>
         </div>
       </div>
+      <div class="row3" style="margin-top:14px">
+      <div>
+        <label for="currency">Price currency</label>
+        <select id="currency">
+          <option value="USD">US dollar (USD)</option>
+          <option value="EUR">Euro (EUR)</option>
+          <option value="GBP">British pound (GBP)</option>
+          <option value="ARS">Argentine peso (ARS)</option>
+          <option value="BRL">Brazilian real (BRL)</option>
+          <option value="MXN">Mexican peso (MXN)</option>
+          <option value="COP">Colombian peso (COP)</option>
+        </select>
+      </div>
+      <div>
+        <label for="alertDrop">Price-drop alert (24h)</label>
+        <select id="alertDrop">
+          <option value="0">Off</option>
+          <option value="3">-3% or more</option>
+          <option value="5">-5% or more</option>
+          <option value="10">-10% or more</option>
+          <option value="15">-15% or more</option>
+        </select>
+      </div>
+      <div>
+        <label for="fontSize">Font size</label>
+        <select id="fontSize">
+          <option value="0">Small</option>
+          <option value="1">Normal</option>
+          <option value="2">Large</option>
+        </select>
+      </div>
+      </div>
       <div style="margin-top:14px">
-        <label for="brightness">Brillo</label>
+        <label for="brightness">Brightness</label>
         <div class="range"><input id="brightness" type="range" min="8" max="255" step="1"><output id="brightnessOut"></output></div>
       </div>
       <details style="margin-top:12px">
-        <summary>Avanzado: servidores de datos</summary>
+        <summary>Advanced: data servers</summary>
         <div class="row3" style="margin-top:12px">
           <div><label for="epBtc">API Bitcoin (Esplora)</label><input id="epBtc" class="mono"></div>
           <div><label for="epEth">RPC Ethereum</label><input id="epEth" class="mono"></div>
           <div><label for="epSol">RPC Solana</label><input id="epSol" class="mono"></div>
         </div>
-        <label class="check" style="margin-top:12px"><input id="tlsVerify" type="checkbox"> Verificar certificados HTTPS (recomendado)</label>
-        <p class="hint" style="margin-top:8px">Precios y gráficos: Binance (data-api.binance.vision), sin clave. Los saldos se leen on-chain directamente desde el dispositivo.</p>
+        <label class="check" style="margin-top:12px"><input id="tlsVerify" type="checkbox"> Verify HTTPS certificates (recommended)</label>
+        <p class="hint" style="margin-top:8px">Prices and charts: Binance (data-api.binance.vision), no key needed. Balances are read on-chain directly by the device.</p>
       </details>
     </section>
 
     <div class="actions">
-      <button id="btnSave" class="primary">Guardar en el dispositivo</button>
+      <button id="btnSave" class="primary">Save to device</button>
       <span id="saveMsg" class="msg"></span>
     </div>
 
     <section>
       <details>
-        <summary>Registro serie del dispositivo</summary>
+        <summary>Device serial log</summary>
         <pre id="log"></pre>
       </details>
     </section>
@@ -225,22 +263,22 @@ function bech32Valid(addr) {
   return (ver === 0 && pm === 1) || (ver >= 1 && ver <= 16 && pm === 0x2bc830a3);
 }
 async function validate(asset, addr) {
-  if (!addr) return 'Vacía';
+  if (!addr) return 'Empty';
   if (asset === 'btc') {
-    if (/^bc1/i.test(addr)) return bech32Valid(addr) ? null : 'Dirección bech32 inválida (checksum)';
+    if (/^bc1/i.test(addr)) return bech32Valid(addr) ? null : 'Invalid bech32 address (checksum)';
     if (/^[13]/.test(addr)) {
       const d = b58decode(addr);
-      if (!d || d.length !== 25) return 'Dirección Base58 inválida';
+      if (!d || d.length !== 25) return 'Invalid Base58 address';
       const h = await sha256(await sha256(d.slice(0, 21)));
-      return h.slice(0, 4).every((x, i) => x === d[21 + i]) ? null : 'Checksum Base58 incorrecto';
+      return h.slice(0, 4).every((x, i) => x === d[21 + i]) ? null : 'Wrong Base58 checksum';
     }
-    if (/^(xpub|ypub|zpub)/.test(addr)) return 'Las xpub no están soportadas: usa direcciones individuales';
-    return 'Debe empezar por bc1, 1 o 3 (mainnet)';
+    if (/^(xpub|ypub|zpub)/.test(addr)) return 'xpubs are not supported: use individual addresses';
+    return 'Must start with bc1, 1 or 3 (mainnet)';
   }
-  if (asset === 'eth') return /^0x[0-9a-fA-F]{40}$/.test(addr) ? null : 'Debe ser 0x + 40 caracteres hexadecimales';
+  if (asset === 'eth') return /^0x[0-9a-fA-F]{40}$/.test(addr) ? null : 'Must be 0x + 40 hex characters';
   if (asset === 'sol') {
     const d = b58decode(addr);
-    return d && d.length === 32 ? null : 'Dirección Solana inválida (Base58 de 32 bytes)';
+    return d && d.length === 32 ? null : 'Invalid Solana address (32-byte Base58)';
   }
 }
 
@@ -257,12 +295,12 @@ async function lookupBalance(asset, addr, ep) {
   }
   if (asset === 'eth') {
     const j = await post(ep.eth, 'eth_getBalance', [addr, 'latest']);
-    if (!j.result) throw new Error(j.error?.message || 'sin resultado');
+    if (!j.result) throw new Error(j.error?.message || 'no result');
     return Number(BigInt(j.result)) / 1e18;
   }
   if (asset === 'sol') {
     const j = await post(ep.sol, 'getBalance', [addr, { commitment: 'confirmed' }]);
-    if (j.result?.value == null) throw new Error(j.error?.message || 'sin resultado');
+    if (j.result?.value == null) throw new Error(j.error?.message || 'no result');
     return j.result.value / 1e9;
   }
 }
@@ -300,7 +338,7 @@ async function readLoop() {
             const msg = JSON.parse(line.slice(4));
             const p = pending.get(msg.id);
             if (p) { pending.delete(msg.id); clearTimeout(p.t); p.resolve(msg); }
-          } catch { log('!! respuesta ilegible: ' + line); }
+          } catch { log('!! unreadable reply: ' + line); }
         } else if (line.trim()) log(line);
       }
     }
@@ -310,9 +348,9 @@ async function readLoop() {
 
 function send(cmd, extra = {}, timeout = 6000) {
   return new Promise(async (resolve, reject) => {
-    if (!writer) return reject(new Error('No conectado'));
+    if (!writer) return reject(new Error('Not connected'));
     const id = nextId++;
-    const t = setTimeout(() => { pending.delete(id); reject(new Error(`Sin respuesta a "${cmd}"`)); }, timeout);
+    const t = setTimeout(() => { pending.delete(id); reject(new Error(`No reply to "${cmd}"`)); }, timeout);
     pending.set(id, { resolve, t });
     try { await writer.write(enc.encode(JSON.stringify({ id, cmd, ...extra }) + '\n')); }
     catch (e) { clearTimeout(t); pending.delete(id); reject(e); }
@@ -330,21 +368,21 @@ async function connect() {
     await port.setSignals({ dataTerminalReady: false }).catch(() => {});
     writer = port.writable.getWriter();
     readLoop();
-    setBadge('Conectando…');
+    setBadge('Connecting…');
     let hello = null;
     for (let i = 0; i < 8 && !hello; i++) {
       try { hello = await send('hello', {}, 1500); } catch { await new Promise(r => setTimeout(r, 500)); }
     }
-    if (!hello || hello.device !== 'crypto-wallet-leaf') throw new Error('El dispositivo no responde. ¿Tiene el firmware Crypto Wallet Leaf?');
+    if (!hello || hello.device !== 'crypto-wallet-leaf') throw new Error('The device is not responding. Is it running the Crypto Wallet Leaf firmware?');
     $('devId').textContent = 'CW-' + hello.mac.replaceAll(':', '').slice(-4);
     $('devInfo').textContent = `Firmware ${hello.fw} · MAC ${hello.mac}`;
     maxWallets = hello.max_wallets || 4;
     const got = await send('get');
     fillForm(got.config);
-    setBadge('Conectado', 'ok');
+    setBadge('Connected', 'ok');
     $('intro').classList.add('hidden');
     $('app').classList.remove('hidden');
-    $('btnConnect').textContent = 'Desconectar';
+    $('btnConnect').textContent = 'Disconnect';
     pollStatus();
   } catch (e) {
     toast(e.message);
@@ -364,8 +402,8 @@ async function disconnect() {
 
 function onDisconnected() {
   if (writer) return;
-  setBadge('Desconectado');
-  $('btnConnect').textContent = 'Conectar por USB';
+  setBadge('Disconnected');
+  $('btnConnect').textContent = 'Connect via USB';
 }
 
 function setBadge(text, cls = '') { const b = $('connBadge'); b.textContent = text; b.className = 'badge ' + cls; }
@@ -373,14 +411,14 @@ function toast(msg, ms = 3500) { const t = $('toast'); t.textContent = msg; t.cl
 
 // ───────────────────────── form ───────────────────────────────────────
 const ASSETS = [['btc', 'Bitcoin', 'B'], ['eth', 'Ethereum', 'E'], ['sol', 'Solana', 'S']];
-const PLACEHOLDER = { btc: 'bc1q… / 1… / 3…', eth: '0x…', sol: 'p. ej. 7Hq…mZ4p' };
+const PLACEHOLDER = { btc: 'bc1q… / 1… / 3…', eth: '0x…', sol: 'e.g. 7Hq…mZ4p' };
 const TZS = [
-  ['Europa/Madrid, París, Berlín', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europa/Londres, Lisboa', 'GMT0BST,M3.5.0/1,M10.5.0'],
-  ['Islas Canarias', 'WET0WEST,M3.5.0/1,M10.5.0'], ['UTC', 'UTC0'],
-  ['México (CDMX)', 'CST6'], ['Colombia, Perú, Ecuador', '<-05>5'], ['Venezuela, Bolivia', '<-04>4'],
-  ['Chile (continental)', '<-04>4<-03>,M9.1.6/24,M4.1.6/24'], ['Argentina, Uruguay', '<-03>3'],
-  ['Brasil (São Paulo)', '<-03>3'], ['EE. UU. Este (Nueva York)', 'EST5EDT,M3.2.0,M11.1.0'],
-  ['EE. UU. Pacífico (Los Ángeles)', 'PST8PDT,M3.2.0,M11.1.0'],
+  ['Europe/Madrid, Paris, Berlin', 'CET-1CEST,M3.5.0,M10.5.0/3'], ['Europe/London, Lisbon', 'GMT0BST,M3.5.0/1,M10.5.0'],
+  ['Canary Islands', 'WET0WEST,M3.5.0/1,M10.5.0'], ['UTC', 'UTC0'],
+  ['Mexico (CDMX)', 'CST6'], ['Colombia, Peru, Ecuador', '<-05>5'], ['Venezuela, Bolivia', '<-04>4'],
+  ['Chile (mainland)', '<-04>4<-03>,M9.1.6/24,M4.1.6/24'], ['Argentina, Uruguay', '<-03>3'],
+  ['Brazil (São Paulo)', '<-03>3'], ['US Eastern (New York)', 'EST5EDT,M3.2.0,M11.1.0'],
+  ['US Pacific (Los Angeles)', 'PST8PDT,M3.2.0,M11.1.0'],
 ];
 let maxWallets = 4, current = null;
 const endpoints = () => ({ btc: $('epBtc').value.trim().replace(/\/$/, ''), eth: $('epEth').value.trim(), sol: $('epSol').value.trim() });
@@ -389,9 +427,9 @@ function walletRow(asset, w = { address: '', label: '' }) {
   const row = document.createElement('div');
   row.className = 'wallet-row';
   row.innerHTML = `<input class="mono addr" placeholder="${PLACEHOLDER[asset]}" spellcheck="false" autocomplete="off">
-    <input class="label" placeholder="Etiqueta (opcional)" maxlength="23">
-    <button class="small check-btn">Comprobar</button>
-    <button class="small danger rm" title="Quitar">✕</button>
+    <input class="label" placeholder="Label (optional)" maxlength="23">
+    <button class="small check-btn">Check</button>
+    <button class="small danger rm" title="Remove">✕</button>
     <div class="msg"></div>`;
   const addr = row.querySelector('.addr'), msg = row.querySelector('.msg');
   addr.value = w.address; row.querySelector('.label').value = w.label || '';
@@ -404,12 +442,12 @@ function walletRow(asset, w = { address: '', label: '' }) {
     if (err) { addr.classList.add('bad'); msg.className = 'msg err'; msg.textContent = err; return false; }
     addr.classList.add('good');
     if (online) {
-      msg.className = 'msg info'; msg.textContent = 'Consultando saldo…';
+      msg.className = 'msg info'; msg.textContent = 'Looking up balance…';
       try {
         const bal = await lookupBalance(asset, a, endpoints());
         msg.className = 'msg ok';
-        msg.textContent = `✓ Saldo actual: ${bal.toLocaleString('es-ES', { maximumFractionDigits: 8 })} ${asset.toUpperCase()}`;
-      } catch (e) { msg.className = 'msg err'; msg.textContent = `Formato correcto, pero no se pudo leer el saldo: ${e.message}`; }
+        msg.textContent = `✓ Current balance: ${bal.toLocaleString('en-US', { maximumFractionDigits: 8 })} ${asset.toUpperCase()}`;
+      } catch (e) { msg.className = 'msg err'; msg.textContent = `Valid format, but the balance could not be read: ${e.message}`; }
     }
     return true;
   };
@@ -429,7 +467,7 @@ function buildWallets(cfg) {
     const grp = document.createElement('div');
     grp.className = 'wallet-group';
     grp.innerHTML = `<h3><span class="coin ${k}">${g}</span>${name}</h3><div class="list" data-asset="${k}"></div>
-      <button class="small add">+ Añadir dirección ${k.toUpperCase()}</button>`;
+      <button class="small add">+ Add ${k.toUpperCase()} address</button>`;
     const list = grp.querySelector('.list');
     const ws = cfg.wallets?.[k] || [];
     (ws.length ? ws : [{ address: '' }]).forEach(w => list.appendChild(walletRow(k, w)));
@@ -444,15 +482,19 @@ function fillForm(cfg) {
   current = cfg;
   $('ssid').value = cfg.wifi.ssid || '';
   $('pass').value = '';
-  $('pass').placeholder = cfg.wifi.has_password ? '•••••••• (sin cambios)' : 'Contraseña del WiFi';
+  $('pass').placeholder = cfg.wifi.has_password ? '•••••••• (unchanged)' : 'WiFi password';
   $('interval').value = String(cfg.balance_interval_min);
   if (![...$('interval').options].some(o => o.value === String(cfg.balance_interval_min)))
-    $('interval').add(new Option(`${cfg.balance_interval_min} minutos`, cfg.balance_interval_min, true, true));
+    $('interval').add(new Option(`${cfg.balance_interval_min} minutes`, cfg.balance_interval_min, true, true));
   $('rotation').value = String(cfg.rotation);
+  $('fontSize').value = String(cfg.font_size ?? 1);
+  $('currency').value = cfg.currency || 'USD';
+  $('alertDrop').value = String(cfg.alert_drop_pct ?? 5);
+  if (!$('alertDrop').value) $('alertDrop').add(new Option(`-${cfg.alert_drop_pct}% or more`, cfg.alert_drop_pct, true, true));
   $('tz').innerHTML = '';
   let found = false;
   for (const [n, v] of TZS) { const o = new Option(n, v); if (v === cfg.tz && !found) { o.selected = true; found = true; } $('tz').add(o); }
-  if (!found) $('tz').add(new Option(`Personalizada (${cfg.tz})`, cfg.tz, true, true));
+  if (!found) $('tz').add(new Option(`Custom (${cfg.tz})`, cfg.tz, true, true));
   $('brightness').value = cfg.brightness; $('brightnessOut').textContent = cfg.brightness;
   $('epBtc').value = cfg.endpoints.btc; $('epEth').value = cfg.endpoints.eth; $('epSol').value = cfg.endpoints.sol;
   $('tlsVerify').checked = cfg.tls_verify;
@@ -461,7 +503,7 @@ function fillForm(cfg) {
 
 async function save() {
   const msg = $('saveMsg');
-  msg.className = 'msg info'; msg.textContent = 'Validando…';
+  msg.className = 'msg info'; msg.textContent = 'Validating…';
   const wallets = {};
   let ok = true;
   for (const list of document.querySelectorAll('.list')) {
@@ -473,15 +515,18 @@ async function save() {
       if (address) wallets[asset].push({ address, label: row.querySelector('.label').value.trim() });
     }
   }
-  if (!ok) { msg.className = 'msg err'; msg.textContent = 'Revisa las direcciones marcadas en rojo.'; return; }
-  if (!Object.values(wallets).some(a => a.length)) { msg.className = 'msg err'; msg.textContent = 'Añade al menos una dirección.'; return; }
-  if (!$('ssid').value.trim()) { msg.className = 'msg err'; msg.textContent = 'Indica la red WiFi.'; return; }
+  if (!ok) { msg.className = 'msg err'; msg.textContent = 'Check the addresses marked in red.'; return; }
+  if (!Object.values(wallets).some(a => a.length)) { msg.className = 'msg err'; msg.textContent = 'Add at least one address.'; return; }
+  if (!$('ssid').value.trim()) { msg.className = 'msg err'; msg.textContent = 'Enter the WiFi network.'; return; }
   const config = {
     wifi: { ssid: $('ssid').value.trim() },
     wallets,
     balance_interval_min: +$('interval').value,
     brightness: +$('brightness').value,
     rotation: +$('rotation').value,
+    font_size: +$('fontSize').value,
+    currency: $('currency').value,
+    alert_drop_pct: +$('alertDrop').value,
     tz: $('tz').value,
     tls_verify: $('tlsVerify').checked,
     endpoints: endpoints(),
@@ -492,26 +537,27 @@ async function save() {
     if (!r.ok) throw new Error(r.error);
     fillForm(r.config);
     msg.className = 'msg ok';
-    msg.textContent = r.reboot ? '✓ Guardado. El dispositivo se reinicia para aplicar la orientación…' : '✓ Guardado. El dispositivo ya está leyendo los saldos.';
+    msg.textContent = r.reboot ? '✓ Saved. The device is rebooting to apply the display changes…' : '✓ Saved. The device is now reading the balances.';
     if (r.reboot) setTimeout(() => location.reload(), 2500);
-  } catch (e) { msg.className = 'msg err'; msg.textContent = 'Error al guardar: ' + e.message; }
+  } catch (e) { msg.className = 'msg err'; msg.textContent = 'Save failed: ' + e.message; }
 }
 
 // ───────────────────────── status polling ─────────────────────────────
 let statusTimer = null;
-const usd = v => v.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: v < 100 ? 2 : 0 });
-const ago = s => s < 0 ? 'nunca' : s < 60 ? `hace ${s}s` : `hace ${Math.floor(s / 60)} min`;
+const ago = s => s < 0 ? 'never' : s < 60 ? `${s}s ago` : `${Math.floor(s / 60)} min ago`;
 async function pollStatus() {
   clearTimeout(statusTimer);
   if (!writer) return;
   try {
     const { status: s } = await send('status');
-    const W = { online: `Conectado · ${s.ip}`, connecting: 'Conectando…', offline: 'Sin conexión', no_config: 'Sin configurar' };
+    const W = { online: `Connected · ${s.ip}`, connecting: 'Connecting…', offline: 'Offline', no_config: 'Not configured' };
     $('stWifi').textContent = W[s.wifi] || s.wifi;
     $('stWifi').style.color = s.wifi === 'online' ? 'var(--up)' : s.wifi === 'offline' ? 'var(--dn)' : '';
-    $('stTotal').textContent = s.total_usd > 0 ? usd(s.total_usd) : '—';
+    const cur = s.currency && s.currency !== 'USD' && s.fx > 0 ? s.currency : 'USD';
+    const money = v => (cur === 'USD' ? v : v * s.fx).toLocaleString('en-US', { style: 'currency', currency: cur, maximumFractionDigits: 2 });
+    $('stTotal').textContent = s.total_usd > 0 ? money(s.total_usd) : '—';
     $('stBal').textContent = ago(s.balances_age_s);
-    $('stNext').textContent = s.next_balances_s >= 0 ? `en ${Math.floor(s.next_balances_s / 60)}:${String(s.next_balances_s % 60).padStart(2, '0')}` : '—';
+    $('stNext').textContent = s.next_balances_s >= 0 ? `in ${Math.floor(s.next_balances_s / 60)}:${String(s.next_balances_s % 60).padStart(2, '0')}` : '—';
     const tb = $('stTable').querySelector('tbody');
     tb.innerHTML = '';
     for (const [k, name] of ASSETS) {
@@ -520,9 +566,9 @@ async function pollStatus() {
       for (const w of a.wallets) {
         const tr = document.createElement('tr');
         const short = w.address.length > 16 ? w.address.slice(0, 8) + '…' + w.address.slice(-6) : w.address;
-        const st = w.ok ? '' : ` <span style="color:var(--dn)">${w.error || 'pendiente'}</span>`;
-        tr.innerHTML = `<td>${name}</td><td class="mono">${short}${st}</td><td class="num">${w.balance.toLocaleString('es-ES', { maximumFractionDigits: 8 })}</td>
-          <td class="num">${a.price ? usd(a.price) : '—'}</td><td class="num">${a.price ? usd(w.balance * a.price) : '—'}</td>`;
+        const st = w.ok ? '' : ` <span style="color:var(--dn)">${w.error || 'pending'}</span>`;
+        tr.innerHTML = `<td>${name}</td><td class="mono">${short}${st}</td><td class="num">${w.balance.toLocaleString('en-US', { maximumFractionDigits: 8 })}</td>
+          <td class="num">${a.price ? money(a.price) : '—'}</td><td class="num">${a.price ? money(w.balance * a.price) : '—'}</td>`;
         tb.appendChild(tr);
       }
     }
@@ -536,25 +582,58 @@ $('btnConnect').onclick = () => (writer ? disconnect() : connect());
 $('btnConnect2').onclick = connect;
 $('btnSave').onclick = save;
 $('brightness').oninput = e => ($('brightnessOut').textContent = e.target.value);
-$('btnRefresh').onclick = async () => { await send('refresh').catch(e => toast(e.message)); toast('Leyendo saldos on-chain…'); setTimeout(pollStatus, 3000); };
-$('btnReboot').onclick = async () => { await send('reboot').catch(() => {}); toast('Reiniciando…'); setTimeout(() => location.reload(), 2500); };
+$('btnRefresh').onclick = async () => { await send('refresh').catch(e => toast(e.message)); toast('Reading on-chain balances…'); setTimeout(pollStatus, 3000); };
+$('btnPowerOff').onclick = async () => {
+  if (!confirm('Turn the device off? Press its BOOT button to turn it back on.')) return;
+  try { const r = await send('power_off', {}, 3000); toast(r.ok ? 'Device off — press BOOT on the device to turn it on' : 'This firmware does not support power off'); }
+  catch (e) { toast(e.message); }
+};
+$('btnTestAlert').onclick = async () => {
+  try { const r = await send('test_alert'); toast(r.ok ? 'Alert shown on the device (tap the screen to dismiss)' : 'This firmware does not support test alerts'); }
+  catch (e) { toast(e.message); }
+};
+$('btnReboot').onclick = async () => { await send('reboot').catch(() => {}); toast('Rebooting…'); setTimeout(() => location.reload(), 2500); };
 $('btnFactory').onclick = async () => {
-  if (!confirm('¿Borrar WiFi, wallets y preferencias del dispositivo?')) return;
+  if (!confirm('Erase WiFi, wallets and preferences from the device?')) return;
   await send('factory_reset').catch(() => {});
-  toast('Restablecido. Reiniciando…'); setTimeout(() => location.reload(), 2500);
+  toast('Reset done. Rebooting…'); setTimeout(() => location.reload(), 2500);
 };
 $('btnScan').onclick = async () => {
-  $('btnScan').disabled = true; $('btnScan').textContent = 'Buscando…';
+  $('btnScan').disabled = true; $('btnScan').textContent = 'Scanning…';
   try {
     const r = await send('scan', {}, 15000);
     $('ssidList').innerHTML = '';
-    r.networks.sort((a, b) => b.rssi - a.rssi).forEach(n => $('ssidList').appendChild(new Option(`${n.rssi} dBm${n.secure ? '' : ' · abierta'}`, n.ssid)));
-    toast(`${r.networks.length} redes encontradas — elige una en el campo SSID`);
+    r.networks.sort((a, b) => b.rssi - a.rssi).forEach(n => $('ssidList').appendChild(new Option(`${n.rssi} dBm${n.secure ? '' : ' · open'}`, n.ssid)));
+    toast(`${r.networks.length} networks found — pick one in the SSID field`);
     $('ssid').focus();
   } catch (e) { toast(e.message); }
-  $('btnScan').disabled = false; $('btnScan').textContent = 'Buscar';
+  $('btnScan').disabled = false; $('btnScan').textContent = 'Scan';
 };
-navigator.serial?.addEventListener('disconnect', e => { if (e.target === port) { writer = null; port = null; onDisconnected(); toast('Dispositivo desconectado'); } });
+$('btnWifiTest').onclick = async () => {
+  const ssid = $('ssid').value.trim(), msg = $('wifiMsg'), btn = $('btnWifiTest');
+  if (!ssid) { msg.className = 'msg err'; msg.textContent = 'Enter the WiFi network.'; return; }
+  const req = { ssid };
+  if ($('pass').value) req.password = $('pass').value;   // empty = use the password already saved
+  btn.disabled = $('btnScan').disabled = true; btn.textContent = 'Testing…';
+  msg.className = 'msg info'; msg.textContent = 'The device is trying to connect (up to 15 s)…';
+  try {
+    const r = await send('wifi_test', req, 60000);
+    if (!r.ok) throw new Error(r.error === 'test already running' ? 'A test is already running.' : r.error);
+    if (r.connected) {
+      msg.className = r.internet ? 'msg ok' : 'msg err';
+      msg.textContent = `✓ Connected · IP ${r.ip} · signal ${r.rssi} dBm` +
+        (r.internet ? ' · Internet OK' : ' · but no Internet access (DNS failed)');
+    } else {
+      msg.className = 'msg err';
+      msg.textContent = {
+        no_ap: '✕ Network not found. Is it 2.4 GHz and in range?',
+        auth: '✕ Wrong password.',
+      }[r.reason] || '✕ Could not connect (timed out). Check the password and the signal.';
+    }
+  } catch (e) { msg.className = 'msg err'; msg.textContent = e.message; }
+  btn.disabled = $('btnScan').disabled = false; btn.textContent = 'Test connection';
+};
+navigator.serial?.addEventListener('disconnect', e => { if (e.target === port) { writer = null; port = null; onDisconnected(); toast('Device disconnected'); } });
 </script>
 </body>
 </html>
