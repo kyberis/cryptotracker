@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <WiFi.h>
 
+#include "ble_key.h"
 #include "net.h"
 #include "storage.h"
 
@@ -167,6 +168,29 @@ static void handle(const char *line) {
         } else {
             return;  // reply sent from serial_cmd_poll() when the net task finishes
         }
+    } else if (!strcmp(cmd, "key_enroll")) {
+        res["ok"] = ble_key_enroll_start(120000);
+        if (!res["ok"]) res["error"] = "enrollment already running";
+    } else if (!strcmp(cmd, "key_status")) {
+        static const char *E[] = {"idle", "waiting", "done", "failed"};
+        res["ok"] = true;
+        res["paired"] = ble_key_paired();
+        res["enroll"] = E[ble_key_enroll_state()];
+        int8_t rssi; uint32_t age;
+        bool seen = ble_key_last(rssi, age);
+        res["last_rssi"] = seen ? rssi : 0;
+        res["last_age_ms"] = seen ? (long)age : -1;
+        uint32_t adv, rpa; bool scanning;
+        ble_key_counters(adv, rpa, scanning);
+        res["scanning"] = scanning;
+        res["adv_seen"] = adv;
+        res["rpa_seen"] = rpa;
+    } else if (!strcmp(cmd, "key_forget")) {
+        ble_key_forget();
+        res["ok"] = true;
+    } else if (!strcmp(cmd, "key_log")) {
+        ble_key_set_log(req["on"] | false);
+        res["ok"] = true;
     } else if (!strcmp(cmd, "reboot")) {
         res["ok"] = true;
         reply(res);

@@ -7,6 +7,7 @@
 #include <driver/rtc_io.h>
 #include <esp_sleep.h>
 
+#include "ble_key.h"
 #include "net.h"
 #include "price_signal.h"
 #include "serial_cmd.h"
@@ -133,6 +134,8 @@ void setup() {
     ui_set_refresh_cb(on_refresh);
     net_set_on_battery(!amoled.isVbusIn());
     net_start(g_cfg);
+    ble_key_set_battery(!amoled.isVbusIn());
+    ble_key_start();
 
     net_snapshot_force(g_state);
     g_version = g_state.version;
@@ -207,6 +210,8 @@ void loop() {
     uint32_t now = millis();
 
     serial_cmd_poll();
+    ble_key_poll();
+    for (KeySighting k; ble_key_pop(k);) {}  // the lock consumes these (proximity lock task)
     poll_boot_button();
     if (g_power_off) power_off();
 
@@ -240,6 +245,7 @@ void loop() {
         bool vbus = amoled.isVbusIn();
         if (vbus == net_on_battery()) last_batt = 0;  // source changed: refresh the battery icon now
         net_set_on_battery(!vbus);
+        ble_key_set_battery(!vbus);
     }
     if (now - last_batt > 30000 || !last_batt) {
         last_batt = now;
