@@ -180,7 +180,7 @@
         </select>
       </div>
       <div>
-        <label for="alertDrop">Price-drop alert (24h)</label>
+        <label for="alertDrop">Price-drop alert</label>
         <select id="alertDrop">
           <option value="0">Off</option>
           <option value="3">-3% or more</option>
@@ -196,6 +196,32 @@
           <option value="1">Normal</option>
           <option value="2">Large</option>
         </select>
+      </div>
+      </div>
+      <div class="row3" style="margin-top:14px">
+      <div>
+        <label for="alertWindow">Alert window (drop below the high of)</label>
+        <select id="alertWindow">
+          <option value="1">Last 1 h</option>
+          <option value="2">Last 2 h</option>
+          <option value="4">Last 4 h</option>
+          <option value="6">Last 6 h</option>
+          <option value="12">Last 12 h</option>
+          <option value="24">Last 24 h</option>
+        </select>
+      </div>
+      <div>
+        <label for="flashRed">Red flash when a single update drops</label>
+        <select id="flashRed">
+          <option value="0.3">-0.3% or more</option>
+          <option value="0.5">-0.5% or more</option>
+          <option value="1">-1% or more</option>
+          <option value="2">-2% or more</option>
+        </select>
+      </div>
+      <div>
+        <label>&nbsp;</label>
+        <label class="check"><input id="flashEnabled" type="checkbox"> Flash on price updates</label>
       </div>
       </div>
       <div style="margin-top:14px">
@@ -491,6 +517,13 @@ function fillForm(cfg) {
   $('currency').value = cfg.currency || 'USD';
   $('alertDrop').value = String(cfg.alert_drop_pct ?? 5);
   if (!$('alertDrop').value) $('alertDrop').add(new Option(`-${cfg.alert_drop_pct}% or more`, cfg.alert_drop_pct, true, true));
+  $('alertWindow').value = String(cfg.alert_window_h ?? 6);
+  if (!$('alertWindow').value) $('alertWindow').add(new Option(`Last ${cfg.alert_window_h} h`, cfg.alert_window_h, true, true));
+  const red = String(+(cfg.flash_red_pct ?? 0.5).toFixed(2));
+  $('flashRed').value = red;
+  if (!$('flashRed').value) $('flashRed').add(new Option(`-${red}% or more`, red, true, true));
+  $('flashEnabled').checked = cfg.flash_enabled ?? true;
+  syncAlertControls();
   $('tz').innerHTML = '';
   let found = false;
   for (const [n, v] of TZS) { const o = new Option(n, v); if (v === cfg.tz && !found) { o.selected = true; found = true; } $('tz').add(o); }
@@ -527,6 +560,9 @@ async function save() {
     font_size: +$('fontSize').value,
     currency: $('currency').value,
     alert_drop_pct: +$('alertDrop').value,
+    alert_window_h: +$('alertWindow').value,
+    flash_enabled: $('flashEnabled').checked,
+    flash_red_pct: +$('flashRed').value,
     tz: $('tz').value,
     tls_verify: $('tlsVerify').checked,
     endpoints: endpoints(),
@@ -588,6 +624,13 @@ $('btnPowerOff').onclick = async () => {
   try { const r = await send('power_off', {}, 3000); toast(r.ok ? 'Device off — press BOOT on the device to turn it on' : 'This firmware does not support power off'); }
   catch (e) { toast(e.message); }
 };
+function syncAlertControls() {
+  $('alertWindow').disabled = $('alertDrop').value === '0';
+  $('flashRed').disabled = !$('flashEnabled').checked;
+}
+$('alertDrop').addEventListener('change', syncAlertControls);
+$('flashEnabled').addEventListener('change', syncAlertControls);
+
 $('btnTestAlert').onclick = async () => {
   try { const r = await send('test_alert'); toast(r.ok ? 'Alert shown on the device (tap the screen to dismiss)' : 'This firmware does not support test alerts'); }
   catch (e) { toast(e.message); }
