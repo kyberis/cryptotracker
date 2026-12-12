@@ -103,6 +103,25 @@ static void test_alert_drop() {
     TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
 }
 
+static void test_currency2() {
+    CwConfig c; config_defaults(c);
+    TEST_ASSERT_EQUAL(cw::EUR, c.currency2);
+    char err[96];
+    JsonDocument in;
+    deserializeJson(in, R"({"currency2":"USD"})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL(cw::USD, c.currency2);
+    deserializeJson(in, R"({"currency2":""})");
+    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL(CW_CURRENCY2_OFF, c.currency2);
+    JsonDocument out;
+    config_to_json(c, out.to<JsonObject>(), false);
+    TEST_ASSERT_EQUAL_STRING("", out["currency2"].as<const char *>());
+    deserializeJson(in, R"({"currency2":"XXX"})");
+    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
+    TEST_ASSERT_EQUAL(CW_CURRENCY2_OFF, c.currency2);
+}
+
 static void test_alert_window() {
     CwConfig c; config_defaults(c);
     TEST_ASSERT_EQUAL(6, c.alert_window_h);
@@ -166,6 +185,7 @@ int main(int, char **) {
     RUN_TEST(test_currency);
     RUN_TEST(test_alert_drop);
     RUN_TEST(test_alert_window);
+    RUN_TEST(test_currency2);
     RUN_TEST(test_flash);
     RUN_TEST(test_sol_rpc_migration);
     return UNITY_END();

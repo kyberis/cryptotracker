@@ -6,6 +6,7 @@
 #include "parse.h"
 
 #define CW_MAX_WALLETS 4   // per asset
+#define CW_CURRENCY2_OFF 255
 #define CW_ADDR_LEN 96
 #define CW_LABEL_LEN 24
 #define CW_URL_LEN 112
@@ -25,6 +26,7 @@ struct CwConfig {
     uint8_t brightness;             // 8..255
     uint8_t rotation;               // 0..3 (LilyGo rotation index)
     uint8_t currency;               // cw::Fiat shown on screen (default USD)
+    uint8_t currency2;              // cw::Fiat shown small next to the total (default EUR), CW_CURRENCY2_OFF = hidden
     uint8_t font_size;              // 0 small, 1 normal (default), 2 large
     uint8_t alert_drop_pct;         // red on-screen alert when a held coin falls N% below its high over the
                                     // last alert_window_h hours (0 = off, default 5)

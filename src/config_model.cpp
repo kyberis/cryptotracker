@@ -17,6 +17,7 @@ void config_defaults(CwConfig &c) {
     c.brightness = 200;
     c.rotation = 1;  // landscape, USB-C on the left
     c.font_size = 1;
+    c.currency2 = EUR;
     c.alert_drop_pct = 5;
     c.alert_window_h = 6;
     c.flash_enabled = true;
@@ -103,6 +104,13 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         if (!fiat_from_code(in["currency"], f)) { snprintf(err, err_len, "unsupported currency"); return false; }
         c.currency = f;
     }
+    if (!in["currency2"].isNull()) {
+        const char *code = in["currency2"].is<const char *>() ? in["currency2"].as<const char *>() : nullptr;
+        Fiat f;
+        if (code && !code[0]) c.currency2 = CW_CURRENCY2_OFF;
+        else if (code && fiat_from_code(code, f)) c.currency2 = f;
+        else { snprintf(err, err_len, "unsupported currency2"); return false; }
+    }
     if (in["alert_drop_pct"].is<int>()) {
         int d = in["alert_drop_pct"];
         if (d < 0 || d > 50) { snprintf(err, err_len, "alert_drop_pct must be 0..50"); return false; }
@@ -179,6 +187,7 @@ void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets) {
     out["flash_enabled"] = c.flash_enabled;
     out["flash_red_pct"] = c.flash_red_pct;
     out["currency"] = fiat_code((Fiat)c.currency);
+    out["currency2"] = c.currency2 < FIAT_COUNT ? fiat_code((Fiat)c.currency2) : "";
     out["tz"] = c.tz;
     out["tls_verify"] = c.tls_verify;
     JsonObject ep = out["endpoints"].to<JsonObject>();
