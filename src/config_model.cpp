@@ -41,6 +41,10 @@ static bool valid_url(const char *u) {
     return u && strncmp(u, "https://", 8) == 0 && strlen(u) > 10 && strlen(u) < CW_URL_LEN;
 }
 
+bool config_alert_changed(const CwConfig &a, const CwConfig &b) {
+    return a.alert_drop_pct != b.alert_drop_pct || a.alert_window_h != b.alert_window_h;
+}
+
 bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t err_len) {
     CwConfig c = live;  // work on a copy: all-or-nothing
     if (!in.is<JsonObjectConst>()) { snprintf(err, err_len, "config must be an object"); return false; }

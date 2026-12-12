@@ -43,6 +43,8 @@ struct CwConfig {
 void config_defaults(CwConfig &c);
 bool config_has_wifi(const CwConfig &c);
 int config_total_wallets(const CwConfig &c);
+// True when a setting that defines the price-drop alert (threshold or window) differs.
+bool config_alert_changed(const CwConfig &a, const CwConfig &b);
 
 // Apply a (partial) JSON update. Only keys present are changed. On any
 // validation error nothing is modified and `err` explains the first problem.

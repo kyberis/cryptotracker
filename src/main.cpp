@@ -36,9 +36,9 @@ static int battery_percent(float v) {
 static bool needs_setup() { return !config_has_wifi(g_cfg) || config_total_wallets(g_cfg) == 0; }
 
 static int8_t g_alert_level[cw::ASSET_COUNT];
+static CwConfig g_alert_cfg;  // config the alert levels were reached under
 
 static void on_config_saved(bool reboot) {
-    memset(g_alert_level, 0, sizeof g_alert_level);  // new threshold/window: evaluate from scratch
     g_cfg_changed = true;
     g_reboot = reboot;
 }
@@ -111,6 +111,7 @@ void setup() {
     pinMode(BOOT_PIN, INPUT_PULLUP);
 
     storage_load(g_cfg);
+    g_alert_cfg = g_cfg;
 
     // Always the 2.41" RM690B0 path (generic begin() may mis-detect the panel).
     if (!amoled.beginAMOLED_241(true /* disable_sd */, false)) {
@@ -212,6 +213,8 @@ void loop() {
             delay(800);
             ESP.restart();
         }
+        if (config_alert_changed(g_alert_cfg, g_cfg)) memset(g_alert_level, 0, sizeof g_alert_level);  // new threshold/window
+        g_alert_cfg = g_cfg;
         amoled.setBrightness(g_cfg.brightness);
         net_update_config(g_cfg);
         ui_show_setup(needs_setup(), g_device_id);

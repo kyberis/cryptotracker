@@ -122,6 +122,17 @@ static void test_currency2() {
     TEST_ASSERT_EQUAL(CW_CURRENCY2_OFF, c.currency2);
 }
 
+static void test_alert_settings_changed() {
+    CwConfig a; config_defaults(a);
+    CwConfig b = a;
+    b.brightness = 50; b.currency2 = cw::USD; b.flash_enabled = false;  // unrelated to the drop alert
+    TEST_ASSERT_FALSE(config_alert_changed(a, b));
+    b.alert_window_h = 12;
+    TEST_ASSERT_TRUE(config_alert_changed(a, b));
+    b = a; b.alert_drop_pct = 10;
+    TEST_ASSERT_TRUE(config_alert_changed(a, b));
+}
+
 static void test_alert_window() {
     CwConfig c; config_defaults(c);
     TEST_ASSERT_EQUAL(6, c.alert_window_h);
@@ -186,6 +197,7 @@ int main(int, char **) {
     RUN_TEST(test_alert_drop);
     RUN_TEST(test_alert_window);
     RUN_TEST(test_currency2);
+    RUN_TEST(test_alert_settings_changed);
     RUN_TEST(test_flash);
     RUN_TEST(test_sol_rpc_migration);
     return UNITY_END();
