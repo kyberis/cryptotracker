@@ -5,7 +5,10 @@
 //   request : one JSON object per line, e.g. {"id":3,"cmd":"get"}
 //   response: one line "@CW " + JSON, e.g. @CW {"id":3,"ok":true,"config":{...}}
 // Commands: hello, get, set {config}, status, refresh, scan, wifi_test {ssid,password}, test_alert, power_off,
-//           reboot, factory_reset. wifi_test replies when the test ends (up to ~60 s).
+//           reboot, factory_reset, key_enroll, key_status, key_forget, key_log {on}. wifi_test replies
+//           when the test ends (up to ~60 s). While the proximity lock is engaged only hello, status
+//           (cut down: no amounts or addresses), key_status, reboot, power_off and factory_reset work;
+//           everything else answers {"ok":false,"error":"locked"}.
 // Lines not starting with "@CW " are ordinary logs.
 struct SerialHooks {
     CwConfig *cfg;
@@ -13,6 +16,8 @@ struct SerialHooks {
     void (*on_refresh)();
     void (*on_test_alert)();   // show the price-drop alert with sample values
     void (*on_power_off)();    // request deep sleep (done by the main loop after the reply is sent)
+    bool (*is_locked)();       // proximity lock engaged
+    int8_t (*key_rssi)();      // averaged iPhone signal, 0 = never seen
 };
 void serial_cmd_init(const SerialHooks &h);
 void serial_cmd_poll();

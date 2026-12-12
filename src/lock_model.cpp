@@ -26,6 +26,7 @@ bool ProximityLock::update(uint32_t now_ms, const LockParams &p) {
     for (uint8_t i = 0; i < pending_n_; ++i) {
         float a = pending_avg_[i];
         uint32_t t = pending_ms_[i];
+        if ((int32_t)(now_ms - t) < 0) t = now_ms;  // stamped just after the caller read the clock
         if (a >= p.threshold) { last_good_ = t; has_good_ = true; }
         if (a >= p.threshold + p.hysteresis_db) {
             strong_[1] = strong_[0];

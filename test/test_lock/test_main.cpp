@@ -93,6 +93,17 @@ static void test_weak_trend_locks() {
     TEST_ASSERT_TRUE(l.update(60000, USB));
 }
 
+static void test_sighting_after_now() {
+    // A sighting stamped a few ms after the loop read millis() must not look 49 days old.
+    ProximityLock l;
+    l.reset(0);
+    l.sighting(1005, -60);
+    l.sighting(2005, -60);
+    TEST_ASSERT_FALSE(l.update(2000, USB));
+    l.sighting(3005, -60);
+    TEST_ASSERT_FALSE(l.update(3000, USB));
+}
+
 int main(int, char **) {
     UNITY_BEGIN();
     RUN_TEST(test_params);
@@ -104,5 +115,6 @@ int main(int, char **) {
     RUN_TEST(test_hysteresis);
     RUN_TEST(test_battery_slower);
     RUN_TEST(test_weak_trend_locks);
+    RUN_TEST(test_sighting_after_now);
     return UNITY_END();
 }

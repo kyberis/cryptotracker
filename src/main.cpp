@@ -8,6 +8,7 @@
 #include <esp_sleep.h>
 
 #include "ble_key.h"
+#include "lock_model.h"
 #include "net.h"
 #include "price_signal.h"
 #include "serial_cmd.h"
@@ -45,6 +46,12 @@ static void on_config_saved(bool reboot) {
 }
 
 static void on_refresh() { net_request_refresh(); }
+
+// Proximity lock: engaged when enabled and the paired iPhone is away.
+static cw::ProximityLock g_lock;
+static bool g_on_battery = false;
+static bool is_locked() { return g_cfg.lock_enabled && g_lock.locked(); }
+static int8_t key_rssi() { return g_lock.avg_rssi(); }
 
 // ── power off (deep sleep) ──────────────────────────────────────────────────
 // BOOT (GPIO0) held ~3 s or the configurator's "Power off": screen + Wi-Fi off, chip in
@@ -128,7 +135,7 @@ void setup() {
     WiFi.macAddress(mac);
     snprintf(g_device_id, sizeof g_device_id, "CW-%02X%02X", mac[4], mac[5]);
 
-    serial_cmd_init({&g_cfg, on_config_saved, on_refresh, on_test_alert, on_power_off});
+    serial_cmd_init({&g_cfg, on_config_saved, on_refresh, on_test_alert, on_power_off, is_locked, key_rssi});
     ui_set_font_size(g_cfg.font_size);
     ui_init(clock_ms);
     ui_set_refresh_cb(on_refresh);
@@ -136,6 +143,7 @@ void setup() {
     net_start(g_cfg);
     ble_key_set_battery(!amoled.isVbusIn());
     ble_key_start();
+    g_lock.reset(millis());
 
     net_snapshot_force(g_state);
     g_version = g_state.version;
@@ -211,7 +219,8 @@ void loop() {
 
     serial_cmd_poll();
     ble_key_poll();
-    for (KeySighting k; ble_key_pop(k);) {}  // the lock consumes these (proximity lock task)
+    for (KeySighting k; ble_key_pop(k);) g_lock.sighting(k.ms, k.rssi);
+    g_lock.update(millis(), cw::lock_params(g_cfg.lock_rssi, g_on_battery));
     poll_boot_button();
     if (g_power_off) power_off();
 
@@ -246,6 +255,7 @@ void loop() {
         if (vbus == net_on_battery()) last_batt = 0;  // source changed: refresh the battery icon now
         net_set_on_battery(!vbus);
         ble_key_set_battery(!vbus);
+        g_on_battery = !vbus;
     }
     if (now - last_batt > 30000 || !last_batt) {
         last_batt = now;
