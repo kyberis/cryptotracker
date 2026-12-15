@@ -195,8 +195,10 @@ and *Factory reset*.
 
 ## Using the device
 
-- Swipe ← → between **Home**, **Detail** and **Allocation**.
-- Tap an asset card to open its detail view. On the detail view, switch BTC/ETH/SOL at the top.
+- Tap the left or right half of the screen to go to the previous or next page (**Home**, **Detail**,
+  **Allocation**, wrapping around). There is no swiping.
+- Tap an asset card to open its detail view. The detail view shows the coin's price large and your
+  position (value, amount, share) smaller beside it; switch BTC/ETH/SOL at the top.
   ETH shows how much of the balance is staked.
 - 1H / 12H / 24H / 7D / 30D change the chart range (24H by default). The home and detail views each
   remember the last range you picked, also after a reboot or power off.

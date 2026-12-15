@@ -123,7 +123,8 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, 
 static lv_obj_t *box(lv_obj_t *parent) {
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
-    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    // Not clickable: a tap on plain layout lands on the page and turns it (see on_page_tap).
+    lv_obj_clear_flag(o, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
     return o;
 }
 
@@ -369,8 +370,26 @@ static lv_obj_t *make_footer(lv_obj_t *tile, int page) {
     return l;
 }
 
+#define PAGE_COUNT 3
+static int s_page = 0;
+
+// Pages turn by tapping: left half = previous, right half = next (wrapping). No swiping.
+static void on_page_tap(lv_event_t *) {
+    lv_indev_t *in = lv_indev_get_act();
+    if (!in) return;
+    lv_point_t p;
+    lv_indev_get_point(in, &p);
+    ui_goto_page((s_page + (p.x < W / 2 ? PAGE_COUNT - 1 : 1)) % PAGE_COUNT);
+}
+
 static lv_obj_t *make_tile(int col) {
-    lv_obj_t *t = lv_tileview_add_tile(s_tv, col, 0, (lv_dir_t)((col > 0 ? LV_DIR_LEFT : 0) | (col < 2 ? LV_DIR_RIGHT : 0)));
+    lv_obj_t *t = lv_tileview_add_tile(s_tv, col, 0, LV_DIR_NONE);
+    lv_obj_add_event_cb(t, on_page_tap, LV_EVENT_SHORT_CLICKED, NULL);
+    for (int side = 0; side < 2; ++side) {  // faint arrows at the edges: tap here to turn
+        lv_obj_t *ar = label(t, FS(14), C_DIM, side ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT);
+        lv_obj_add_flag(ar, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_align(ar, side ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, side ? 16 : -16, 0);
+    }
     lv_obj_set_style_pad_hor(t, 20, 0);
     lv_obj_set_style_pad_top(t, 12, 0);
     lv_obj_set_style_pad_bottom(t, 8, 0);
@@ -434,6 +453,7 @@ static void build_dashboard(lv_obj_t *t) {
     lv_obj_set_style_pad_bottom(d_total2, 8, 0);  // roughly on the big number's baseline
     lv_obj_add_flag(d_total2, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(d_total, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(d_total, on_page_tap, LV_EVENT_SHORT_CLICKED, NULL);  // a short tap turns the page
     lv_obj_add_event_cb(d_total, on_refresh, LV_EVENT_LONG_PRESSED, NULL);
 
     lv_obj_t *row = box(t);
@@ -529,26 +549,28 @@ static void build_detail(lv_obj_t *t) {
     lv_obj_add_flag(s_hdr[1].status, LV_OBJ_FLAG_HIDDEN);
     spacer(t, 12);
 
+    // The coin's price is the big number; the position (value, amount, share) sits beside it, smaller.
     lv_obj_t *row = box(t);
-    lv_obj_set_size(row, lv_pct(100), s_landscape ? 84 : 128);
+    lv_obj_set_size(row, lv_pct(100), s_landscape ? 84 : 142);
     t_icon = icon(row, BTC, 56, FS(28), &t_icon_lbl);
     lv_obj_align(t_icon, LV_ALIGN_TOP_LEFT, 0, 12);
     lv_obj_t *col = flex(row, LV_FLEX_FLOW_COLUMN, 0);
     lv_obj_align(col, LV_ALIGN_TOP_LEFT, 72, 0);
-    label(col, FS(14), C_TX2, "Tu posicion");
-    t_value = label(col, FS(38), C_TX, "--");
-    t_amount = label(col, FS(14), C_TX2, "");
-    lv_obj_t *pc = flex(row, s_landscape ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW, s_landscape ? 2 : 10);
+    lv_obj_t *ph = flex(col, LV_FLEX_FLOW_ROW, 10);
+    lv_obj_set_flex_align(ph, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    label(ph, FS(14), C_TX2, "Precio");
+    t_pill = pill(ph, &t_pill_lbl, FS(14));
+    t_price = label(col, FS(38), C_TX, "--");
+    lv_obj_t *pc = flex(row, LV_FLEX_FLOW_COLUMN, s_landscape ? 2 : 0);
     if (s_landscape) {
         lv_obj_set_flex_align(pc, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
         lv_obj_align(pc, LV_ALIGN_TOP_RIGHT, 0, 0);
     } else {
-        lv_obj_set_flex_align(pc, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_align(pc, LV_ALIGN_TOP_LEFT, 72, 92);
+        lv_obj_align(pc, LV_ALIGN_TOP_LEFT, 72, 80);
     }
-    label(pc, FS(14), C_TX2, "Precio");
-    t_price = label(pc, FS(24), C_TX, "--");
-    t_pill = pill(pc, &t_pill_lbl, FS(14));
+    label(pc, FS(14), C_TX2, "Tu posicion");
+    t_value = label(pc, FS(24), C_TX, "--");
+    t_amount = label(pc, FS(14), C_TX2, "");
 
     t_chart = make_chart(t, &t_ser, &t_max, &t_min);
     lv_obj_set_width(t_chart, lv_pct(100));
@@ -647,6 +669,7 @@ static void build_distribution(lv_obj_t *t) {
 
 static void build_setup() {
     s_setup = box(lv_scr_act());
+    lv_obj_add_flag(s_setup, LV_OBJ_FLAG_CLICKABLE);  // swallow taps: nothing behind turns
     lv_obj_set_size(s_setup, W, H);
     lv_obj_set_style_bg_opa(s_setup, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_setup, lv_color_hex(C_BG), 0);
@@ -690,6 +713,7 @@ static void build_setup() {
 // sign), the product name, the three assets and a spinner. Drawn with LVGL primitives.
 static void build_splash() {
     s_splash = box(lv_scr_act());
+    lv_obj_add_flag(s_splash, LV_OBJ_FLAG_CLICKABLE);  // swallow taps: nothing behind turns
     lv_obj_set_size(s_splash, W, H);
     lv_obj_set_style_bg_opa(s_splash, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_splash, lv_color_hex(C_BG), 0);
@@ -861,6 +885,7 @@ void ui_init(ui_clock_fn now_ms) {
     lv_obj_set_size(s_tv, W, H);
     lv_obj_set_style_bg_opa(s_tv, LV_OPA_TRANSP, 0);
     lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_clear_flag(s_tv, LV_OBJ_FLAG_SCROLLABLE);  // pages turn by tapping, not swiping
     build_dashboard(make_tile(0));
     build_detail(make_tile(1));
     build_distribution(make_tile(2));
@@ -1226,7 +1251,11 @@ void ui_toast(const char *msg) {
     s_toast_until = (s_now ? s_now() : 0) + 2500;
 }
 
-void ui_goto_page(int page) { lv_obj_set_tile_id(s_tv, page, 0, LV_ANIM_OFF); }
+void ui_goto_page(int page) {
+    if (page < 0 || page >= PAGE_COUNT) return;
+    s_page = page;
+    lv_obj_set_tile_id(s_tv, page, 0, LV_ANIM_OFF);
+}
 
 void ui_select_asset(Asset a) {
     s_det_asset = a;
