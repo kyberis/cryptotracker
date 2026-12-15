@@ -23,6 +23,17 @@ static void flush(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *c) {
 
 static uint32_t now_ms() { return 1000000; }
 
+// Fake touch: a queue of taps fed to LVGL as press/release (for navigation scenes).
+static lv_point_t s_tap_pt;
+static int s_tap_phase = 0;  // >0: frames left pressed
+static void touch_read(lv_indev_drv_t *, lv_indev_data_t *d) {
+    d->point = s_tap_pt;
+    d->state = s_tap_phase > 0 ? LV_INDEV_STATE_PR : LV_INDEV_STATE_REL;
+    if (s_tap_phase > 0) --s_tap_phase;
+}
+static void pump(int frames) { for (int i = 0; i < frames; ++i) { lv_tick_inc(30); lv_timer_handler(); } }
+static void tap(int x, int y) { s_tap_pt = {(lv_coord_t)x, (lv_coord_t)y}; s_tap_phase = 3; pump(8); }
+
 static void load(AssetState &a, const double *tick, const float *r0, int n0, const float *r1, int n1, const float *r2, int n2) {
     a.price = tick[0]; a.change_pct = tick[1]; a.high24 = tick[2]; a.low24 = tick[3]; a.price_ok = true;
     // Fixture has 24H/7D/30D; 12H = last half of 24H, 1H = the 24H tail stretched (visual only).
@@ -50,6 +61,11 @@ int main(int argc, char **argv) {
     lv_disp_drv_init(&drv);
     drv.hor_res = W; drv.ver_res = H; drv.flush_cb = flush; drv.draw_buf = &db; drv.full_refresh = 1;
     lv_disp_drv_register(&drv);
+    static lv_indev_drv_t idrv;
+    lv_indev_drv_init(&idrv);
+    idrv.type = LV_INDEV_TYPE_POINTER;
+    idrv.read_cb = touch_read;
+    lv_indev_drv_register(&idrv);
 
     CwConfig cfg;
     config_defaults(cfg);
@@ -116,12 +132,27 @@ int main(int argc, char **argv) {
     } else if (!strcmp(sc, "loading")) {
         PortfolioState e; memset(&e, 0, sizeof e); e.phase = NET_CONNECTING;
         ui_render(e, cfg);
+    } else if (!strncmp(sc, "tapnav", 6)) {
+        // Charts still loading: tap through pages, then the charts arrive. CW_TAPS="R,R,L" etc.
+        static PortfolioState l;
+        l = st;
+        for (auto &a : l.assets) for (int r = 0; r < RANGE_COUNT; ++r) a.chart_n[r] = 0;
+        ui_render(l, cfg);
+        pump(3);
+        const char *taps = getenv("CW_TAPS") ? getenv("CW_TAPS") : "R";
+        for (const char *t = taps; *t; ++t) {
+            if (*t == 'R') tap(W - 40, H / 2);
+            else if (*t == 'L') tap(40, H / 2);
+            else if (*t == 'C') { ui_render(st, cfg); pump(3); }  // charts arrive
+        }
+        if (!strcmp(sc, "tapnav-done")) ui_render(st, cfg);
     } else {
         ui_render(st, cfg);
         if (!strcmp(sc, "detail-btc")) { ui_select_asset(cw::BTC); ui_goto_page(1); }
         if (!strcmp(sc, "detail-eth")) { ui_select_asset(cw::ETH); ui_goto_page(1); }
         if (!strcmp(sc, "detail-sol")) { ui_select_asset(cw::SOL); ui_goto_page(1); }
         if (!strcmp(sc, "dist")) ui_goto_page(2);
+        if (!strcmp(sc, "market")) ui_goto_page(3);
     }
     for (int i = 0; i < 5; ++i) { lv_tick_inc(50); lv_timer_handler(); }
     lv_obj_invalidate(lv_scr_act());

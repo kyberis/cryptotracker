@@ -6,9 +6,9 @@ the **on-chain balances of your public addresses** (every 5 minutes by default),
 SOL staking, and shows them in the currency you choose. You configure it from a **local web app
 over USB**.
 
-| Home | Detail | Allocation |
-|---|---|---|
-| ![](screenshots/1-inicio.png) | ![](screenshots/2-detalle-btc.png) | ![](screenshots/3-distribucion.png) |
+| Home | Detail | Allocation | Market |
+|---|---|---|---|
+| ![](screenshots/1-inicio.png) | ![](screenshots/2-detalle-btc.png) | ![](screenshots/3-distribucion.png) | ![](screenshots/3b-mercado.png) |
 
 The screenshots come from the real UI (`src/ui.cpp`) rendered with LVGL 8.4 on the host
 (`test/render/`), using real Binance prices and sample balances.
@@ -196,7 +196,9 @@ and *Factory reset*.
 ## Using the device
 
 - Tap the left or right half of the screen to go to the previous or next page (**Home**, **Detail**,
-  **Allocation**, wrapping around). There is no swiping.
+  **Allocation**, **Market**, wrapping around). There is no swiping.
+- **Market** is a quick view of how the coins are doing: each one's price, 24h change, 24h low–high
+  and a 24h sparkline (green if up over the day, red if down).
 - Tap an asset card to open its detail view. The detail view shows the coin's price large and your
   position (value, amount, share) smaller beside it; switch BTC/ETH/SOL at the top.
   ETH shows how much of the balance is staked.
