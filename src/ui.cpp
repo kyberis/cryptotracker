@@ -34,8 +34,9 @@ static Asset s_det_asset = BTC;
 
 // ── widgets ─────────────────────────────────────────────────────────────────
 struct Header { lv_obj_t *title, *status, *batt; };
-static Header s_hdr[3];
-static lv_obj_t *s_tv, *s_footer[3];
+#define PAGE_COUNT 4  // home, detail, allocation, market
+static Header s_hdr[PAGE_COUNT];
+static lv_obj_t *s_tv, *s_footer[PAGE_COUNT];
 
 // dashboard
 static lv_obj_t *d_total_title, *d_next, *d_total, *d_total2, *d_pill, *d_pill_lbl, *d_chart, *d_max, *d_min, *d_alloc[ASSET_COUNT], *d_range;
@@ -123,7 +124,8 @@ static lv_obj_t *label(lv_obj_t *parent, const lv_font_t *font, uint32_t color, 
 static lv_obj_t *box(lv_obj_t *parent) {
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
-    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    // Not clickable: a tap on plain layout lands on the page and turns it (see on_page_tap).
+    lv_obj_clear_flag(o, (lv_obj_flag_t)(LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE));
     return o;
 }
 
@@ -312,6 +314,7 @@ static void fill_chart(lv_obj_t *c, lv_chart_series_t *ser, lv_obj_t *mx_l, lv_o
     lv_obj_update_layout(mx_l);
     lv_coord_t lw = lv_obj_get_width(mx_l);
     lv_coord_t x = LV_CLAMP(0, xpos(imx) - lw / 2, cw - lw);
+    lv_obj_set_align(mx_l, LV_ALIGN_TOP_LEFT);  // the "Cargando grafico..." state centered it
     lv_obj_set_pos(mx_l, x, -16);
     money(mn, -1, b, sizeof b);
     lv_label_set_text(mn_l, b);
@@ -359,7 +362,7 @@ static lv_obj_t *make_footer(lv_obj_t *tile, int page) {
     lv_obj_t *dots = flex(row, LV_FLEX_FLOW_ROW, 5);
     lv_obj_set_flex_align(dots, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_align(dots, LV_ALIGN_RIGHT_MID, 0, 0);
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < PAGE_COUNT; ++i) {
         lv_obj_t *d = box(dots);
         lv_obj_set_size(d, i == page ? 16 : 6, 6);
         lv_obj_set_style_radius(d, 3, 0);
@@ -369,8 +372,25 @@ static lv_obj_t *make_footer(lv_obj_t *tile, int page) {
     return l;
 }
 
+static int s_page = 0;
+
+// Pages turn by tapping: left half = previous, right half = next (wrapping). No swiping.
+static void on_page_tap(lv_event_t *) {
+    lv_indev_t *in = lv_indev_get_act();
+    if (!in) return;
+    lv_point_t p;
+    lv_indev_get_point(in, &p);
+    ui_goto_page((s_page + (p.x < W / 2 ? PAGE_COUNT - 1 : 1)) % PAGE_COUNT);
+}
+
 static lv_obj_t *make_tile(int col) {
-    lv_obj_t *t = lv_tileview_add_tile(s_tv, col, 0, (lv_dir_t)((col > 0 ? LV_DIR_LEFT : 0) | (col < 2 ? LV_DIR_RIGHT : 0)));
+    lv_obj_t *t = lv_tileview_add_tile(s_tv, col, 0, LV_DIR_NONE);
+    lv_obj_add_event_cb(t, on_page_tap, LV_EVENT_SHORT_CLICKED, NULL);
+    for (int side = 0; side < 2; ++side) {  // faint arrows at the edges: tap here to turn
+        lv_obj_t *ar = label(t, FS(14), C_DIM, side ? LV_SYMBOL_RIGHT : LV_SYMBOL_LEFT);
+        lv_obj_add_flag(ar, LV_OBJ_FLAG_IGNORE_LAYOUT);
+        lv_obj_align(ar, side ? LV_ALIGN_RIGHT_MID : LV_ALIGN_LEFT_MID, side ? 16 : -16, 0);
+    }
     lv_obj_set_style_pad_hor(t, 20, 0);
     lv_obj_set_style_pad_top(t, 12, 0);
     lv_obj_set_style_pad_bottom(t, 8, 0);
@@ -434,6 +454,7 @@ static void build_dashboard(lv_obj_t *t) {
     lv_obj_set_style_pad_bottom(d_total2, 8, 0);  // roughly on the big number's baseline
     lv_obj_add_flag(d_total2, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(d_total, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(d_total, on_page_tap, LV_EVENT_SHORT_CLICKED, NULL);  // a short tap turns the page
     lv_obj_add_event_cb(d_total, on_refresh, LV_EVENT_LONG_PRESSED, NULL);
 
     lv_obj_t *row = box(t);
@@ -529,26 +550,28 @@ static void build_detail(lv_obj_t *t) {
     lv_obj_add_flag(s_hdr[1].status, LV_OBJ_FLAG_HIDDEN);
     spacer(t, 12);
 
+    // The coin's price is the big number; the position (value, amount, share) sits beside it, smaller.
     lv_obj_t *row = box(t);
-    lv_obj_set_size(row, lv_pct(100), s_landscape ? 84 : 128);
+    lv_obj_set_size(row, lv_pct(100), s_landscape ? 84 : 142);
     t_icon = icon(row, BTC, 56, FS(28), &t_icon_lbl);
     lv_obj_align(t_icon, LV_ALIGN_TOP_LEFT, 0, 12);
     lv_obj_t *col = flex(row, LV_FLEX_FLOW_COLUMN, 0);
     lv_obj_align(col, LV_ALIGN_TOP_LEFT, 72, 0);
-    label(col, FS(14), C_TX2, "Tu posicion");
-    t_value = label(col, FS(38), C_TX, "--");
-    t_amount = label(col, FS(14), C_TX2, "");
-    lv_obj_t *pc = flex(row, s_landscape ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW, s_landscape ? 2 : 10);
+    lv_obj_t *ph = flex(col, LV_FLEX_FLOW_ROW, 10);
+    lv_obj_set_flex_align(ph, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    label(ph, FS(14), C_TX2, "Precio");
+    t_pill = pill(ph, &t_pill_lbl, FS(14));
+    t_price = label(col, FS(38), C_TX, "--");
+    lv_obj_t *pc = flex(row, LV_FLEX_FLOW_COLUMN, s_landscape ? 2 : 0);
     if (s_landscape) {
         lv_obj_set_flex_align(pc, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
         lv_obj_align(pc, LV_ALIGN_TOP_RIGHT, 0, 0);
     } else {
-        lv_obj_set_flex_align(pc, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-        lv_obj_align(pc, LV_ALIGN_TOP_LEFT, 72, 92);
+        lv_obj_align(pc, LV_ALIGN_TOP_LEFT, 72, 80);
     }
-    label(pc, FS(14), C_TX2, "Precio");
-    t_price = label(pc, FS(24), C_TX, "--");
-    t_pill = pill(pc, &t_pill_lbl, FS(14));
+    label(pc, FS(14), C_TX2, "Tu posicion");
+    t_value = label(pc, FS(24), C_TX, "--");
+    t_amount = label(pc, FS(14), C_TX2, "");
 
     t_chart = make_chart(t, &t_ser, &t_max, &t_min);
     lv_obj_set_width(t_chart, lv_pct(100));
@@ -645,8 +668,63 @@ static void build_distribution(lv_obj_t *t) {
     s_footer[2] = make_footer(t, 2);
 }
 
+// Market: every coin's price, 24h change and a 24h sparkline, at a glance.
+struct MarketRow { lv_obj_t *price, *chg, *hilo, *spark; lv_chart_series_t *ser; };
+static MarketRow m_rows[ASSET_COUNT];
+
+static void build_market(lv_obj_t *t) {
+    s_hdr[3] = make_header(t, "MERCADO");
+    spacer(t, 8);
+    lv_obj_t *list = flex(t, LV_FLEX_FLOW_COLUMN, 8);
+    lv_obj_set_width(list, lv_pct(100));
+    lv_obj_set_flex_grow(list, 1);
+    for (int a = 0; a < ASSET_COUNT; ++a) {
+        MarketRow &m = m_rows[a];
+        lv_obj_t *c = box(list);
+        lv_obj_set_width(c, lv_pct(100));
+        lv_obj_set_flex_grow(c, 1);
+        lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
+        lv_obj_set_style_bg_color(c, lv_color_hex(C_CARD), 0);
+        lv_obj_set_style_border_color(c, lv_color_hex(C_LINE), 0);
+        lv_obj_set_style_border_width(c, 1, 0);
+        lv_obj_set_style_radius(c, 14, 0);
+        lv_obj_set_style_pad_hor(c, 12, 0);
+        lv_obj_set_style_pad_ver(c, 8, 0);
+        lv_obj_set_flex_flow(c, LV_FLEX_FLOW_ROW);
+        lv_obj_set_flex_align(c, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+        lv_obj_set_style_pad_column(c, 12, 0);
+        icon(c, (Asset)a, 38, FS(18));
+        lv_obj_t *nm = flex(c, LV_FLEX_FLOW_COLUMN, 2);
+        lv_obj_set_width(nm, s_landscape ? 110 : 84);
+        label(nm, FS(18), C_TX, asset_symbol((Asset)a));
+        lv_obj_t *full = label(nm, FS(12), C_TX2, asset_name((Asset)a));
+        lv_label_set_long_mode(full, LV_LABEL_LONG_CLIP);
+        lv_obj_set_width(full, lv_pct(100));
+        m.spark = lv_chart_create(c);
+        lv_obj_remove_style_all(m.spark);  // first: it also drops the size and grow set below
+        lv_obj_set_flex_grow(m.spark, 1);
+        lv_obj_set_height(m.spark, lv_pct(85));
+        lv_chart_set_type(m.spark, LV_CHART_TYPE_LINE);
+        lv_chart_set_div_line_count(m.spark, 0, 0);
+        lv_chart_set_range(m.spark, LV_CHART_AXIS_PRIMARY_Y, 0, 1000);
+        lv_obj_set_style_line_width(m.spark, 2, LV_PART_ITEMS);
+        lv_obj_set_style_size(m.spark, 0, LV_PART_INDICATOR);
+        lv_obj_clear_flag(m.spark, (lv_obj_flag_t)(LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE));
+        m.ser = lv_chart_add_series(m.spark, lv_color_hex(C_UP), LV_CHART_AXIS_PRIMARY_Y);
+        lv_obj_t *pr = flex(c, LV_FLEX_FLOW_COLUMN, 2);
+        lv_obj_set_flex_align(pr, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+        lv_obj_set_width(pr, s_landscape ? 170 : 130);
+        m.price = label(pr, FS(s_landscape ? 22 : 20), C_TX, "--");
+        m.chg = label(pr, FS(14), C_DIM, "");
+        m.hilo = label(pr, FS(12), C_DIM, "");
+    }
+    spacer(t, 6);
+    s_footer[3] = make_footer(t, 3);
+}
+
 static void build_setup() {
     s_setup = box(lv_scr_act());
+    lv_obj_add_flag(s_setup, LV_OBJ_FLAG_CLICKABLE);  // swallow taps: nothing behind turns
     lv_obj_set_size(s_setup, W, H);
     lv_obj_set_style_bg_opa(s_setup, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_setup, lv_color_hex(C_BG), 0);
@@ -690,6 +768,7 @@ static void build_setup() {
 // sign), the product name, the three assets and a spinner. Drawn with LVGL primitives.
 static void build_splash() {
     s_splash = box(lv_scr_act());
+    lv_obj_add_flag(s_splash, LV_OBJ_FLAG_CLICKABLE);  // swallow taps: nothing behind turns
     lv_obj_set_size(s_splash, W, H);
     lv_obj_set_style_bg_opa(s_splash, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(s_splash, lv_color_hex(C_BG), 0);
@@ -861,9 +940,11 @@ void ui_init(ui_clock_fn now_ms) {
     lv_obj_set_size(s_tv, W, H);
     lv_obj_set_style_bg_opa(s_tv, LV_OPA_TRANSP, 0);
     lv_obj_set_scrollbar_mode(s_tv, LV_SCROLLBAR_MODE_OFF);
+    lv_obj_clear_flag(s_tv, LV_OBJ_FLAG_SCROLLABLE);  // pages turn by tapping, not swiping
     build_dashboard(make_tile(0));
     build_detail(make_tile(1));
     build_distribution(make_tile(2));
+    build_market(make_tile(3));
     build_setup();
 
     s_toast = box(scr);
@@ -1061,6 +1142,45 @@ static void render_distribution() {
     }
 }
 
+static void render_market() {
+    char b[48];
+    for (int a = 0; a < ASSET_COUNT; ++a) {
+        const AssetState &as = s_st.assets[a];
+        MarketRow &m = m_rows[a];
+        if (as.price_ok) money(as.price, 2, b, sizeof b); else snprintf(b, sizeof b, "--");
+        lv_label_set_text(m.price, b);
+        if (as.price_ok) {
+            char p[16];
+            fmt_pct(as.change_pct, p, sizeof p);
+            snprintf(b, sizeof b, "%s %s  24h", as.change_pct >= 0 ? LV_SYMBOL_UP : LV_SYMBOL_DOWN, p);
+            lv_label_set_text(m.chg, b);
+            lv_obj_set_style_text_color(m.chg, lv_color_hex(as.change_pct >= 0 ? C_UP : C_DN), 0);
+            char hi[20], lo[20];
+            money(as.high24, -1, hi, sizeof hi, false);
+            money(as.low24, -1, lo, sizeof lo);
+            snprintf(b, sizeof b, "%s - %s", lo, hi);
+            lv_label_set_text(m.hilo, b);
+        } else {
+            lv_label_set_text(m.chg, "");
+            lv_label_set_text(m.hilo, "");
+        }
+        const float *v = as.chart[RANGE_24H];
+        int n = as.chart_n[RANGE_24H];
+        if (n < 2) {
+            lv_chart_set_point_count(m.spark, 2);
+            lv_chart_set_all_value(m.spark, m.ser, LV_CHART_POINT_NONE);
+            continue;
+        }
+        float mn = v[0], mx = v[0];
+        for (int i = 1; i < n; ++i) { if (v[i] < mn) mn = v[i]; if (v[i] > mx) mx = v[i]; }
+        float span = mx - mn > 0 ? mx - mn : 1;
+        lv_chart_set_point_count(m.spark, n);
+        for (int i = 0; i < n; ++i) m.ser->y_points[i] = (lv_coord_t)(50 + (v[i] - mn) / span * 900);
+        lv_chart_set_series_color(m.spark, m.ser, lv_color_hex(v[n - 1] >= v[0] ? C_UP : C_DN));
+        lv_chart_refresh(m.spark);
+    }
+}
+
 void ui_render(const PortfolioState &s, const CwConfig &cfg) {
     s_st = s;
     s_cfg = cfg;
@@ -1068,6 +1188,7 @@ void ui_render(const PortfolioState &s, const CwConfig &cfg) {
     render_dashboard();
     render_detail();
     render_distribution();
+    render_market();
     render_lock();
     ui_tick();
 }
@@ -1106,7 +1227,7 @@ void ui_tick() {
         if (s_batt_onbat || s_batt_chg) snprintf(batt, sizeof batt, "%d%% %s", s_batt_pct, sym);
         else snprintf(batt, sizeof batt, LV_SYMBOL_USB);
     }
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < PAGE_COUNT; ++i) {
         lv_label_set_recolor(s_hdr[i].status, true);
         lv_label_set_text(s_hdr[i].status, st);
         lv_label_set_text(s_hdr[i].batt, batt);
@@ -1124,7 +1245,7 @@ void ui_tick() {
         else if (left > 0) snprintf(foot, sizeof foot, "Saldos %s  -  proximo en %d:%02d", ago, (int)(left / 60000), (int)(left / 1000 % 60));
         else snprintf(foot, sizeof foot, "Saldos %s", ago);
     } else snprintf(foot, sizeof foot, "Esperando datos...");
-    for (int i = 0; i < 3; ++i) lv_label_set_text(s_footer[i], foot);
+    for (int i = 0; i < PAGE_COUNT; ++i) lv_label_set_text(s_footer[i], foot);
 
     // Dashboard: time to the next price round and the next balance round (white values).
     char nx[96] = "";
@@ -1226,7 +1347,11 @@ void ui_toast(const char *msg) {
     s_toast_until = (s_now ? s_now() : 0) + 2500;
 }
 
-void ui_goto_page(int page) { lv_obj_set_tile_id(s_tv, page, 0, LV_ANIM_OFF); }
+void ui_goto_page(int page) {
+    if (page < 0 || page >= PAGE_COUNT) return;
+    s_page = page;
+    lv_obj_set_tile_id(s_tv, page, 0, LV_ANIM_OFF);
+}
 
 void ui_select_asset(Asset a) {
     s_det_asset = a;
