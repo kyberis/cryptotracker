@@ -23,6 +23,7 @@ void config_defaults(CwConfig &c) {
     c.currency2 = EUR;
     c.alert_drop_pct = 5;
     c.alert_window_h = 6;
+    c.alert_rise_pct = 5;
     c.flash_enabled = true;
     c.flash_red_pct = 0.5f;
     c.lock_rssi = -85;
@@ -61,7 +62,8 @@ static bool valid_url(const char *u) {
 }
 
 bool config_alert_changed(const CwConfig &a, const CwConfig &b) {
-    return a.alert_drop_pct != b.alert_drop_pct || a.alert_window_h != b.alert_window_h;
+    return a.alert_drop_pct != b.alert_drop_pct || a.alert_rise_pct != b.alert_rise_pct ||
+           a.alert_window_h != b.alert_window_h;
 }
 
 bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t err_len) {
@@ -154,6 +156,11 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         if (d < 0 || d > 50) { snprintf(err, err_len, "alert_drop_pct must be 0..50"); return false; }
         c.alert_drop_pct = (uint8_t)d;
     }
+    if (in["alert_rise_pct"].is<int>()) {
+        int d = in["alert_rise_pct"];
+        if (d < 0 || d > 50) { snprintf(err, err_len, "alert_rise_pct must be 0..50"); return false; }
+        c.alert_rise_pct = (uint8_t)d;
+    }
     if (!in["alert_window_h"].isNull()) {
         int w = in["alert_window_h"].is<int>() ? in["alert_window_h"].as<int>() : -1;
         if (w != 1 && w != 2 && w != 4 && w != 6 && w != 12 && w != 24) {
@@ -235,6 +242,7 @@ void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets) {
     out["font_size"] = c.font_size;
     out["alert_drop_pct"] = c.alert_drop_pct;
     out["alert_window_h"] = c.alert_window_h;
+    out["alert_rise_pct"] = c.alert_rise_pct;
     out["flash_enabled"] = c.flash_enabled;
     out["lock_enabled"] = c.lock_enabled;
     out["lock_rssi"] = c.lock_rssi;

@@ -28,6 +28,8 @@ The screenshots come from the real UI (`src/ui.cpp`) rendered with LVGL 8.4 on t
 - **Charts:** 1H / 12H / 24H / 7D / 30D, with price references on the Y axis.
 - **Price-drop alert:** full-screen pulsing red alert when a coin you hold falls a chosen
   percentage below its high of the last 6 h (window configurable: 1–24 h).
+- **Price-rise alert:** the same, in green, when a coin you hold rises a chosen percentage above
+  its low of the same window.
 - **Bluetooth lock:** pair once from the configurator (*Pair my iPhone*, then Settings →
   Bluetooth → *Crypto Leaf* → Pair on the iPhone; afterwards you can "Forget This Device" there).
   The device then recognises the iPhone's rotating Bluetooth address with the key it received and
@@ -179,7 +181,8 @@ desktop Chrome, Edge, Brave or Opera. Keep only **one** configurator tab connect
    | Price currency | USD, EUR, GBP, ARS, BRL, MXN, COP |
    | Second currency | off, or one of the same list (default EUR); total shown small next to the main one |
    | Price-drop alert | off, −3 %, −5 % (default), −10 %, −15 % below the window high |
-   | Alert window | last 1, 2, 4, 6 (default), 12 or 24 h |
+   | Price-rise alert | off, +3 %, +5 % (default), +10 %, +15 % above the window low |
+   | Alert window | last 1, 2, 4, 6 (default), 12 or 24 h (both alerts) |
    | Flash on price updates | on (default) / off |
    | Red flash when the price drops within a minute | −0.3 %, −0.5 % (default), −1 %, −2 % |
    | Font size | small, normal, large (reboots) |
@@ -216,6 +219,9 @@ and *Factory reset*.
   from Binance's rolling-window ticker). It fires again at each further multiple (−5 %, −10 %, …)
   and re-arms once the coin is back above −(N−1) % (−4 % for a 5 % threshold); saving other
   settings doesn't re-trigger it. It never fires on prices restored from flash at boot.
+- **Price-rise alert:** the same screen in green ("SUBA DE PRECIO") when a coin you hold rises the
+  chosen percentage above its lowest price of the alert window; again at +2N %, +3N %…, re-arms
+  under +(N−1) %. If a drop and a rise fire in the same update (different coins), the drop is shown.
 - **Price flash:** about once a minute (and on every update on battery) each coin's card tints
   for ~1.4 s, and the price on the detail view: green if it rose, orange if it fell, red if it fell
   by the red-flash threshold or more, compared with the price about a minute earlier. Fast USB
@@ -239,7 +245,7 @@ plus `error` (string) when `ok` is false. Lines that don't start with `@CW ` are
 | `refresh` | Force a balance fetch | — |
 | `scan` | List WiFi networks | `networks[]` (`ssid`, `rssi`, `secure`) |
 | `wifi_test` | Try `ssid`/`password` without saving (omit `password` to test the stored one for the same SSID), then reconnect to the stored network. Replies when done (≤ ~60 s) | `connected`, then `ip`, `rssi`, `internet` (DNS OK) or `reason` (`no_ap`/`auth`/`timeout`) |
-| `test_alert` | Show the price-drop alert with sample values (the coin you hold most of, at the configured threshold and window) | — |
+| `test_alert` | Show the price-drop alert with sample values (the coin you hold most of, at the configured threshold and window); `{"rise":true}` shows the green rise alert | — |
 | `power_off` | Deep sleep (screen and WiFi off); press BOOT to wake | — |
 | `ui_bench` | Smoothness test on the real panel (~3 s, wakes the screen) | `bench.full_avg_ms`, `full_max_ms` (whole-screen redraw), `page_ms[4]` (turning to each page), `alert_fps`, `alert_frame_max_ms`, `alert_close_ms` |
 | `reboot` | Restart the device | — |
@@ -268,7 +274,8 @@ Config JSON (`config_to_json` / `config_apply_json`, struct `CwConfig` in `src/c
 | `currency` | `USD` `EUR` `GBP` `ARS` `BRL` `MXN` `COP` |
 | `currency2` | same codes, or `""` = off (default `EUR`) |
 | `alert_drop_pct` | 0–50 (0 = off): % below the high of the alert window |
-| `alert_window_h` | 1, 2, 4, 6, 12 or 24 (default 6) |
+| `alert_rise_pct` | 0–50 (0 = off): % above the low of the alert window (default 5) |
+| `alert_window_h` | 1, 2, 4, 6, 12 or 24 (default 6), shared by both alerts |
 | `flash_enabled` | bool (default true) |
 | `flash_red_pct` | 0.1–10 (default 0.5) |
 | `lock_enabled` | bool (default false; refused until an iPhone is paired) |

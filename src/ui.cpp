@@ -903,8 +903,11 @@ static void flash_price_stop() {
 
 // Price-drop alert: full-screen red, pulsing, for a few seconds. Tap to dismiss.
 // Pulses between two solid reds (stays opaque so the dashboard never bleeds through).
+static bool s_alert_rise = false;  // green "rise" alert instead of the red drop one
+static lv_obj_t *s_alert_title;
 static void alert_pulse_cb(void *obj, int32_t v) {
-    lv_obj_set_style_bg_color((lv_obj_t *)obj, lv_color_mix(lv_color_hex(0xdc2626), lv_color_hex(0x7f1d1d), (uint8_t)v), 0);
+    uint32_t hi = s_alert_rise ? 0x16a34a : 0xdc2626, lo = s_alert_rise ? 0x14532d : 0x7f1d1d;
+    lv_obj_set_style_bg_color((lv_obj_t *)obj, lv_color_mix(lv_color_hex(hi), lv_color_hex(lo), (uint8_t)v), 0);
 }
 static void alert_tap_cb(lv_event_t *) { lv_anim_del(s_alert, alert_pulse_cb); lv_obj_add_flag(s_alert, LV_OBJ_FLAG_HIDDEN); s_alert_until = 0; }
 
@@ -918,8 +921,8 @@ static void build_alert() {
     lv_obj_set_flex_flow(s_alert, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_flex_align(s_alert, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_row(s_alert, 8, 0);
-    lv_obj_t *t = label(s_alert, FS(22), 0xffffff, LV_SYMBOL_WARNING "  CAIDA DE PRECIO");
-    lv_obj_set_style_text_letter_space(t, 2, 0);
+    s_alert_title = label(s_alert, FS(22), 0xffffff, "");
+    lv_obj_set_style_text_letter_space(s_alert_title, 2, 0);
     s_alert_coin = label(s_alert, FS(32), 0xffffff, "");
     s_alert_pct = label(s_alert, &lv_font_montserrat_48, 0xffffff, "");
     s_alert_price = label(s_alert, FS(20), 0xfee2e2, "");
@@ -1278,10 +1281,13 @@ void ui_set_battery(int pct, bool charging, bool on_battery) {
 
 void ui_set_refresh_cb(void (*cb)()) { s_refresh_cb = cb; }
 
-void ui_show_drop_alert(Asset a, double drop_pct, uint8_t window_h, uint32_t ms) {
+void ui_show_price_alert(Asset a, double pct, uint8_t window_h, uint32_t ms) {
     char b[48];
+    s_alert_rise = pct > 0;
+    lv_label_set_text(s_alert_title, s_alert_rise ? LV_SYMBOL_UP "  SUBA DE PRECIO" : LV_SYMBOL_WARNING "  CAIDA DE PRECIO");
+    lv_obj_set_style_text_color(s_alert_price, lv_color_hex(s_alert_rise ? 0xdcfce7 : 0xfee2e2), 0);
     lv_label_set_text(s_alert_coin, asset_name(a));
-    snprintf(b, sizeof b, "%.1f%%", drop_pct);
+    snprintf(b, sizeof b, "%+.1f%%", pct);
     lv_label_set_text(s_alert_pct, b);
     char p[24];
     money(s_st.assets[a].price, 2, p, sizeof p);
@@ -1388,7 +1394,7 @@ void ui_bench(UiBench &b) {
     void (*mon)(lv_disp_drv_t *, uint32_t, uint32_t) = drv->monitor_cb;
     drv->monitor_cb = bench_monitor;
     s_bench_frames = s_bench_frame_max = 0;
-    ui_show_drop_alert(BTC, -5.0, 6, 60000);
+    ui_show_price_alert(BTC, -5.0, 6, 60000);
     uint32_t t0 = lv_tick_get();
     while (lv_tick_elaps(t0) < 2000) lv_timer_handler();
     b.alert_fps = s_bench_frames / 2;

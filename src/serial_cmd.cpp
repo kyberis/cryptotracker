@@ -209,7 +209,7 @@ static void handle(const char *line) {
         if (s_h.on_power_off) s_h.on_power_off();
         return;
     } else if (!strcmp(cmd, "test_alert")) {
-        if (s_h.on_test_alert) s_h.on_test_alert();
+        if (s_h.on_test_alert) s_h.on_test_alert(req["rise"] | false);
         res["ok"] = s_h.on_test_alert != nullptr;
     } else if (!strcmp(cmd, "wifi_test")) {
         // {"cmd":"wifi_test","ssid":"...","password":"..."}; password omitted + same

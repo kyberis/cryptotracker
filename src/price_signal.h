@@ -16,6 +16,10 @@ PriceMove classify_move(double prev, double now, double big_drop_pct);
 // (price / peak - 1) * 100, never above 0. 0 when peak or price is unknown (<= 0).
 double drop_from_peak_pct(double peak, double price);
 
+// (price / low - 1) * 100, never below 0. 0 when low or price is unknown (<= 0).
+// Levels: next_alert_level(level, -rise, step).
+double rise_from_low_pct(double low, double price);
+
 // Alert level after a new drop reading: 1 = -N%, 2 = -2N%... Re-arms (0) once the
 // drop is above -(N-1)%. The caller alerts when the result exceeds `level`.
 int8_t next_alert_level(int8_t level, double drop_pct, double step);

@@ -33,7 +33,9 @@ struct CwConfig {
     uint8_t font_size;              // 0 small, 1 normal (default), 2 large
     uint8_t alert_drop_pct;         // red on-screen alert when a held coin falls N% below its high over the
                                     // last alert_window_h hours (0 = off, default 5)
-    uint8_t alert_window_h;         // 1, 2, 4, 6 (default), 12 or 24
+    uint8_t alert_window_h;         // 1, 2, 4, 6 (default), 12 or 24 (shared by both alerts)
+    uint8_t alert_rise_pct;         // green on-screen alert when a held coin rises N% above its low over the
+                                    // same window (0 = off, default 5)
     bool flash_enabled;             // subtle tile flash on each price update (default on)
     float flash_red_pct;            // a single update falling this % or more flashes red (0.1..10, default 0.5)
     bool lock_enabled;              // hide the portfolio while the paired iPhone is away (default off)

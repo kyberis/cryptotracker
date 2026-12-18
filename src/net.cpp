@@ -331,7 +331,7 @@ static bool round_prices(const CwConfig &cfg) {
         }
         Ticker w[ASSET_COUNT];
         bool win_ok = false;
-        if (cfg.alert_drop_pct) {
+        if (cfg.alert_drop_pct || cfg.alert_rise_pct) {
             char ws[8];
             fmt_window_size(cfg.alert_window_h, ws, sizeof ws);
             String wbody, wurl = String(base) + "/api/v3/ticker?" + TICKER_SYMBOLS + "&windowSize=" + ws;
@@ -342,8 +342,9 @@ static bool round_prices(const CwConfig &cfg) {
         Lock l;
         for (int a = 0; a < ASSET_COUNT; ++a) {
             AssetState &as = s_state.assets[a];
-            as.peak_ok = win_ok && w[a].ok && w[a].high > 0;
+            as.peak_ok = win_ok && w[a].ok && w[a].high > 0 && w[a].low > 0;
             as.peak_win = as.peak_ok ? w[a].high : 0;
+            as.low_win = as.peak_ok ? w[a].low : 0;
             if (!t[a].ok) continue;
             as.price = t[a].price;
             as.change_pct = t[a].change_pct;
