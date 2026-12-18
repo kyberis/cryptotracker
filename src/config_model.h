@@ -25,6 +25,7 @@ struct CwConfig {
     uint16_t balance_interval_min;  // how often on-chain balances are re-read on USB power (default 5)
     uint16_t price_interval_s;      // prices on USB power, seconds (10..600, default 10 = as often as practical)
     uint16_t battery_interval_min;  // on battery, prices and balances at most this often (1..60, default 5)
+    uint16_t battery_screen_s;      // on battery the screen turns off this long after the last touch/button (0 = always on, 5..600, default 15)
     uint8_t brightness;             // 8..255
     uint8_t rotation;               // 0..3 (LilyGo rotation index)
     uint8_t currency;               // cw::Fiat shown on screen (default USD)
@@ -55,6 +56,8 @@ bool config_alert_changed(const CwConfig &a, const CwConfig &b);
 // battery_interval_min, and balances the longer of it and balance_interval_min.
 uint32_t config_price_every_ms(const CwConfig &c, bool on_battery);
 uint32_t config_balance_every_ms(const CwConfig &c, bool on_battery);
+// On battery, the screen is off once nothing was touched or pressed for battery_screen_s (0 = never).
+bool config_screen_off(const CwConfig &c, bool on_battery, uint32_t idle_ms);
 
 // Apply a (partial) JSON update. Only keys present are changed. On any
 // validation error nothing is modified and `err` explains the first problem.

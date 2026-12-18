@@ -207,6 +207,10 @@ and *Factory reset*.
 - Long-press the total value to force a balance refresh.
 - **Power:** hold **BOOT** ~3 s to turn it off (deep sleep: screen and WiFi off). Press **BOOT** to
   turn it back on. *Power off* in the configurator does the same.
+- **Screen on battery:** the screen turns off 15 s after the last touch or button press (configurable,
+  or *Always on*). Press **BOOT** to turn it on; **RST** also works but reboots the device. Touching
+  the dark screen does nothing, so it doesn't wake in a pocket. Plugging or unplugging USB and a
+  price-drop alert also turn it on. Prices and balances keep updating while it's off. On USB it stays on.
 - **Price-drop alert:** the screen pulses red for ~8 s (tap to dismiss) when a coin you hold
   falls the chosen percentage below its highest price of the alert window (last 6 h by default,
   from Binance's rolling-window ticker). It fires again at each further multiple (−5 %, −10 %, …)
@@ -256,6 +260,7 @@ Config JSON (`config_to_json` / `config_apply_json`, struct `CwConfig` in `src/c
 | `balance_interval_min` | 1–60: balances on USB power (default 5) |
 | `price_interval_s` | 10–600: prices on USB power (default 10) |
 | `battery_interval_min` | 1–60: on battery, prices every N min and balances every max(N, `balance_interval_min`) (default 5) |
+| `battery_screen_s` | 0 or 5–600: on battery, screen off N s after the last touch or button press; 0 = always on (default 15) |
 | `brightness` | 8–255 |
 | `rotation` | 0–3 |
 | `font_size` | 0–2 |
