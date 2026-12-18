@@ -235,12 +235,13 @@ plus `error` (string) when `ok` is false. Lines that don't start with `@CW ` are
 | `hello` | Identify the device | `device` (`"crypto-wallet-leaf"`), `fw`, `mac`, `max_wallets` |
 | `get` | Read the config (secrets omitted) | `config` |
 | `set` | Apply and persist the config (`config` object in the request) | `reboot` (true if rotation or font size changed) |
-| `status` | Live state | `wifi` (`no_config`/`connecting`/`online`/`offline`), `ip`, `rssi`, `balances_age_s`, `prices_age_s`, `next_balances_s`, `next_prices_s`, `power` (`usb`/`battery`), `total_usd`, `currency`, `fx` (display currency per USD, 0 = not known yet), `currency2`, `fx2`, `lock` (`off`/`locked`/`unlocked`), `key_rssi` (averaged iPhone signal, 0 = not seen), `key_paired`, `assets.{btc,eth,sol}.{price,balance,value_usd,wallets[]}`. While locked only `wifi`, `ip`, `rssi`, `power`, `lock`, `key_rssi`, `key_paired` |
+| `status` | Live state | `wifi` (`no_config`/`connecting`/`online`/`offline`), `ip`, `rssi`, `balances_age_s`, `prices_age_s`, `next_balances_s`, `next_prices_s`, `power` (`usb`/`battery`), `total_usd`, `currency`, `fx` (display currency per USD, 0 = not known yet), `currency2`, `fx2`, `lock` (`off`/`locked`/`unlocked`), `key_rssi` (averaged iPhone signal, 0 = not seen), `key_paired`, `dma_free`, `dma_block`, `dma_block_min` (internal DMA-capable RAM: free, largest block now, smallest largest-block seen), `assets.{btc,eth,sol}.{price,balance,value_usd,wallets[]}`. While locked only `wifi`, `ip`, `rssi`, `power`, `lock`, `key_rssi`, `key_paired` |
 | `refresh` | Force a balance fetch | — |
 | `scan` | List WiFi networks | `networks[]` (`ssid`, `rssi`, `secure`) |
 | `wifi_test` | Try `ssid`/`password` without saving (omit `password` to test the stored one for the same SSID), then reconnect to the stored network. Replies when done (≤ ~60 s) | `connected`, then `ip`, `rssi`, `internet` (DNS OK) or `reason` (`no_ap`/`auth`/`timeout`) |
 | `test_alert` | Show the price-drop alert with sample values (the coin you hold most of, at the configured threshold and window) | — |
 | `power_off` | Deep sleep (screen and WiFi off); press BOOT to wake | — |
+| `ui_bench` | Smoothness test on the real panel (~3 s, wakes the screen) | `bench.full_avg_ms`, `full_max_ms` (whole-screen redraw), `page_ms[4]` (turning to each page), `alert_fps`, `alert_frame_max_ms`, `alert_close_ms` |
 | `reboot` | Restart the device | — |
 | `factory_reset` | Wipe the config and forget the paired iPhone | — |
 | `key_enroll` | Open iPhone pairing for 120 s | — |

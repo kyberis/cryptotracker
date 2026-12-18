@@ -1353,6 +1353,53 @@ void ui_goto_page(int page) {
     lv_obj_set_tile_id(s_tv, page, 0, LV_ANIM_OFF);
 }
 
+static uint32_t s_bench_frames, s_bench_frame_max;
+static void bench_monitor(lv_disp_drv_t *, uint32_t ms, uint32_t) {
+    ++s_bench_frames;
+    if (ms > s_bench_frame_max) s_bench_frame_max = ms;
+}
+
+void ui_bench(UiBench &b) {
+    memset(&b, 0, sizeof b);
+    lv_disp_drv_t *drv = lv_disp_get_default()->driver;
+    int page0 = s_page;
+    // Whole-screen redraws.
+    uint32_t total = 0;
+    for (int i = 0; i < 10; ++i) {
+        lv_obj_invalidate(lv_scr_act());
+        uint32_t t0 = lv_tick_get();
+        lv_refr_now(NULL);
+        uint32_t dt = lv_tick_elaps(t0);
+        total += dt;
+        if (dt > b.full_max_ms) b.full_max_ms = dt;
+    }
+    b.full_avg_ms = total / 10;
+    // Page turns (what a tap costs until the new page is on the panel).
+    for (int p = 0; p < PAGE_COUNT && p < 4; ++p) {
+        int to = (page0 + 1 + p) % PAGE_COUNT;
+        uint32_t t0 = lv_tick_get();
+        ui_goto_page(to);
+        lv_refr_now(NULL);
+        b.page_ms[to] = lv_tick_elaps(t0);
+    }
+    ui_goto_page(page0);
+    lv_refr_now(NULL);
+    // Drop alert pulsing for 2 s: frames reaching the panel.
+    void (*mon)(lv_disp_drv_t *, uint32_t, uint32_t) = drv->monitor_cb;
+    drv->monitor_cb = bench_monitor;
+    s_bench_frames = s_bench_frame_max = 0;
+    ui_show_drop_alert(BTC, -5.0, 6, 60000);
+    uint32_t t0 = lv_tick_get();
+    while (lv_tick_elaps(t0) < 2000) lv_timer_handler();
+    b.alert_fps = s_bench_frames / 2;
+    b.alert_frame_max_ms = s_bench_frame_max;
+    drv->monitor_cb = mon;
+    t0 = lv_tick_get();
+    alert_tap_cb(nullptr);
+    lv_refr_now(NULL);
+    b.alert_close_ms = lv_tick_elaps(t0);
+}
+
 void ui_select_asset(Asset a) {
     s_det_asset = a;
     lv_btnmatrix_set_btn_ctrl(t_sel, a, LV_BTNMATRIX_CTRL_CHECKED);

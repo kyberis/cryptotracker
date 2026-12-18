@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_heap_caps.h>
 
 #include "ble_key.h"
 #include "net.h"
@@ -48,6 +49,13 @@ static void fill_lock(JsonObject o) {
 }
 
 // While locked: connection and lock state only, no amounts or addresses.
+// Smallest DMA-capable free block seen (sampled from the loop): display transfers need 32 KB.
+static uint32_t s_dma_block_min = UINT32_MAX;
+void serial_cmd_sample_heap() {
+    uint32_t b = heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
+    if (b < s_dma_block_min) s_dma_block_min = b;
+}
+
 static void fill_status_locked(JsonObject o) {
     static const char *PH[] = {"no_config", "connecting", "online", "offline"};
     static PortfolioState st;
@@ -72,6 +80,9 @@ static void fill_status(JsonObject o) {
     o["balances_age_s"] = st.balances_at_ms ? (long)((now - st.balances_at_ms) / 1000) : -1;
     o["prices_age_s"] = st.prices_at_ms ? (long)((now - st.prices_at_ms) / 1000) : -1;
     o["next_balances_s"] = st.balances_at_ms ? (long)((int32_t)(st.next_balances_ms - now) / 1000) : -1;
+    o["dma_free"] = heap_caps_get_free_size(MALLOC_CAP_DMA);
+    o["dma_block"] = heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
+    o["dma_block_min"] = s_dma_block_min;
     o["next_prices_s"] = st.next_prices_ms ? (long)((int32_t)(st.next_prices_ms - now) / 1000) : -1;
     o["power"] = net_on_battery() ? "battery" : "usb";
     fill_lock(o);
@@ -188,6 +199,9 @@ static void handle(const char *line) {
         }
         WiFi.scanDelete();
         res["ok"] = n >= 0;
+    } else if (!strcmp(cmd, "ui_bench")) {
+        res["ok"] = s_h.ui_bench != nullptr;
+        if (s_h.ui_bench) s_h.ui_bench(res["bench"].to<JsonObject>());
     } else if (!strcmp(cmd, "power_off")) {
         res["ok"] = s_h.on_power_off != nullptr;
         reply(res);

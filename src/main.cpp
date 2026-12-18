@@ -5,6 +5,7 @@
 #include <LilyGo_AMOLED.h>
 #include <WiFi.h>
 #include <driver/rtc_io.h>
+#include <esp_heap_caps.h>
 #include <esp_sleep.h>
 
 #include "ble_key.h"
@@ -25,6 +26,28 @@ static volatile bool g_reboot = false;
 static volatile bool g_power_off = false;
 
 static uint32_t clock_ms() { return millis(); }
+
+// ── display flush ───────────────────────────────────────────────────────────
+// LVGL renders into a PSRAM buffer. Sent straight to the panel, each 32 KB SPI chunk needs a
+// temporary DMA copy in internal RAM; with WiFi/TLS and BLE running the largest free block is
+// often ~10 KB, the allocation fails and the chunk is silently dropped, leaving stale pixels
+// (the red that stayed after a drop alert, colored streaks during refreshes). So we copy a few
+// rows at a time into this fixed internal buffer and send from there: no allocation at all.
+static const uint32_t FLUSH_PX = 3072;  // 6 KB: 4 rows landscape, 6 portrait (16 KB starved WiFi/BLE of RAM)
+static DRAM_ATTR uint16_t s_flush_buf[FLUSH_PX];
+
+static void flush_rows(lv_disp_drv_t *drv, const lv_area_t *a, lv_color_t *px) {
+    uint32_t w = a->x2 - a->x1 + 1, h = a->y2 - a->y1 + 1;
+    uint32_t rows = (FLUSH_PX / w) & ~1u;  // even: the panel wants even-aligned windows (LV_Helper's rounder)
+    if (rows < 2) rows = 2;               // w <= 600, so 2 rows always fit
+    const uint16_t *src = (const uint16_t *)px;
+    for (uint32_t y = 0; y < h; y += rows) {
+        uint32_t n = h - y < rows ? h - y : rows;
+        memcpy(s_flush_buf, src + y * w, n * w * sizeof(uint16_t));
+        amoled.pushColors(a->x1, a->y1 + y, w, n, s_flush_buf);
+    }
+    lv_disp_flush_ready(drv);
+}
 
 static int battery_percent(float v) {
     if (v >= 4.15f) return 100;
@@ -129,6 +152,21 @@ static void poll_boot_button() {
     }
 }
 
+// Serial "ui_bench": smoothness test on the real panel.
+static void on_ui_bench(JsonObject o) {
+    screen_wake();
+    UiBench b;
+    ui_bench(b);
+    o["full_avg_ms"] = b.full_avg_ms;
+    o["full_max_ms"] = b.full_max_ms;
+    JsonArray pg = o["page_ms"].to<JsonArray>();
+    for (uint32_t ms : b.page_ms) pg.add(ms);
+    o["alert_fps"] = b.alert_fps;
+    o["alert_frame_max_ms"] = b.alert_frame_max_ms;
+    o["alert_close_ms"] = b.alert_close_ms;
+    o["dma_block"] = heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
+}
+
 // Configurator "Test alert": same screen as a real drop, on the coin you hold most of
 // (by value), at the configured threshold. Doesn't touch the real alert state.
 static void on_test_alert() {
@@ -168,12 +206,13 @@ void setup() {
     amoled.disp_wakeup();
     amoled.setBrightness(g_cfg.brightness);
     beginLvglHelper(amoled);
+    lv_disp_get_default()->driver->flush_cb = flush_rows;
 
     uint8_t mac[6];
     WiFi.macAddress(mac);
     snprintf(g_device_id, sizeof g_device_id, "CW-%02X%02X", mac[4], mac[5]);
 
-    serial_cmd_init({&g_cfg, on_config_saved, on_refresh, on_test_alert, on_power_off, is_locked, key_rssi});
+    serial_cmd_init({&g_cfg, on_config_saved, on_refresh, on_test_alert, on_power_off, is_locked, key_rssi, on_ui_bench});
     ui_set_font_size(g_cfg.font_size);
     uint8_t range_dash, range_det;
     storage_load_ranges(range_dash, range_det);
@@ -261,6 +300,7 @@ void loop() {
     uint32_t now = millis();
 
     serial_cmd_poll();
+    serial_cmd_sample_heap();
     ble_key_poll();
     for (KeySighting k; ble_key_pop(k);) g_lock.sighting(k.ms, k.rssi);
     g_lock.update(millis(), cw::lock_params(g_cfg.lock_rssi, g_on_battery));

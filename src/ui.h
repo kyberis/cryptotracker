@@ -36,4 +36,13 @@ void ui_show_lock(bool locked, bool show_prices);
 void ui_toast(const char *msg);
 // Programmatic navigation (used by the screenshot harness).
 void ui_goto_page(int page);
+
+// Smoothness test, run on the device (serial "ui_bench"). Times in ms; fps while the drop alert
+// pulses. Leaves the UI as it found it (page, no alert).
+struct UiBench {
+    uint32_t full_avg_ms, full_max_ms;  // whole-screen redraw (render + send to the panel)
+    uint32_t page_ms[4];                // turning to each page: home, detail, allocation, market
+    uint32_t alert_fps, alert_frame_max_ms, alert_close_ms;
+};
+void ui_bench(UiBench &b);
 void ui_select_asset(cw::Asset a);
