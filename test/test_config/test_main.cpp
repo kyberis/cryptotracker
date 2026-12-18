@@ -227,32 +227,17 @@ static void test_refresh_intervals() {
     TEST_ASSERT_EQUAL(2, out["battery_interval_min"].as<int>());
 }
 
-static void test_battery_screen() {
+static void test_battery_screen_key_ignored() {
+    // The screen no longer turns itself off (BOOT toggles it): an old configurator's
+    // battery_screen_s is accepted and ignored, and not written back.
     CwConfig c; config_defaults(c);
-    TEST_ASSERT_EQUAL(15, c.battery_screen_s);  // on battery the screen sleeps 15 s after the last touch
     char err[96];
     JsonDocument in;
-    deserializeJson(in, R"({"battery_screen_s":60})");
+    deserializeJson(in, R"({"battery_screen_s":15})");
     TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
-    TEST_ASSERT_EQUAL(60, c.battery_screen_s);
-    deserializeJson(in, R"({"battery_screen_s":0})");  // 0 = always on
-    TEST_ASSERT_TRUE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
-    TEST_ASSERT_EQUAL(0, c.battery_screen_s);
-    deserializeJson(in, R"({"battery_screen_s":4})");
-    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
-    TEST_ASSERT_EQUAL_STRING("battery_screen_s must be 0 or 5..600", err);
-    deserializeJson(in, R"({"battery_screen_s":601})");
-    TEST_ASSERT_FALSE(config_apply_json(c, in.as<JsonVariantConst>(), err, sizeof err));
-    TEST_ASSERT_EQUAL(0, c.battery_screen_s);
     JsonDocument out;
     config_to_json(c, out.to<JsonObject>(), false);
-    TEST_ASSERT_EQUAL(0, out["battery_screen_s"].as<int>());
-    // When the screen goes off: only on battery, after the timeout, never with 0.
-    TEST_ASSERT_FALSE(config_screen_off(c, true, 3600000));  // 0 = always on
-    c.battery_screen_s = 15;
-    TEST_ASSERT_FALSE(config_screen_off(c, false, 3600000));  // USB: always on
-    TEST_ASSERT_FALSE(config_screen_off(c, true, 14999));
-    TEST_ASSERT_TRUE(config_screen_off(c, true, 15000));
+    TEST_ASSERT_TRUE(out["battery_screen_s"].isNull());
 }
 
 static void test_lock_settings() {
@@ -308,7 +293,7 @@ int main(int, char **) {
     RUN_TEST(test_alert_settings_changed);
     RUN_TEST(test_flash);
     RUN_TEST(test_refresh_intervals);
-    RUN_TEST(test_battery_screen);
+    RUN_TEST(test_battery_screen_key_ignored);
     RUN_TEST(test_lock_settings);
     RUN_TEST(test_sol_rpc_migration);
     return UNITY_END();

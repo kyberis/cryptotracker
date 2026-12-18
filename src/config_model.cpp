@@ -16,7 +16,6 @@ void config_defaults(CwConfig &c) {
     c.balance_interval_min = 5;
     c.price_interval_s = 10;
     c.battery_interval_min = 5;
-    c.battery_screen_s = 15;
     c.brightness = 200;
     c.rotation = 1;  // landscape, USB-C on the left
     c.font_size = 1;
@@ -51,10 +50,6 @@ uint32_t config_balance_every_ms(const CwConfig &c, bool on_battery) {
     uint16_t m = c.balance_interval_min;
     if (on_battery && c.battery_interval_min > m) m = c.battery_interval_min;
     return m * 60000UL;
-}
-
-bool config_screen_off(const CwConfig &c, bool on_battery, uint32_t idle_ms) {
-    return on_battery && c.battery_screen_s && idle_ms >= c.battery_screen_s * 1000UL;
 }
 
 static bool valid_url(const char *u) {
@@ -123,11 +118,6 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         int m = in["battery_interval_min"].is<int>() ? in["battery_interval_min"].as<int>() : -1;
         if (m < 1 || m > 60) { snprintf(err, err_len, "battery_interval_min must be 1..60"); return false; }
         c.battery_interval_min = (uint16_t)m;
-    }
-    if (!in["battery_screen_s"].isNull()) {
-        int v = in["battery_screen_s"].is<int>() ? in["battery_screen_s"].as<int>() : -1;
-        if (v != 0 && (v < 5 || v > 600)) { snprintf(err, err_len, "battery_screen_s must be 0 or 5..600"); return false; }
-        c.battery_screen_s = (uint16_t)v;
     }
     if (in["brightness"].is<int>()) {
         int b = in["brightness"];
@@ -236,7 +226,6 @@ void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets) {
     out["balance_interval_min"] = c.balance_interval_min;
     out["price_interval_s"] = c.price_interval_s;
     out["battery_interval_min"] = c.battery_interval_min;
-    out["battery_screen_s"] = c.battery_screen_s;
     out["brightness"] = c.brightness;
     out["rotation"] = c.rotation;
     out["font_size"] = c.font_size;

@@ -85,9 +85,9 @@ static const uint32_t POWER_HOLD_MS = 3000;
 
 static void on_power_off() { g_power_off = true; }
 
-// ── screen sleep on battery ─────────────────────────────────────────────────
-// On battery the panel turns off battery_screen_s after the last touch or button press.
-// BOOT (or RST, which reboots) turns it back on; touches don't, so a pocket can't wake it.
+// ── screen on/off ───────────────────────────────────────────────────────────
+// The screen never turns itself off (on USB or battery): a short BOOT press toggles it.
+// Touches don't wake it, so a pocket can't; an alert, a test alert or a saved config do.
 // While off, LVGL isn't run (nothing is flushed to the sleeping panel) and touch is ignored;
 // widgets still update and the screen is redrawn whole on wake.
 static bool g_screen_off = false;
@@ -99,7 +99,6 @@ static lv_indev_t *touch_indev() {
 }
 
 static void screen_wake() {
-    lv_disp_trig_activity(NULL);  // restarts the timeout
     if (!g_screen_off) return;
     g_screen_off = false;
     amoled.disp_wakeup();
@@ -137,16 +136,27 @@ static void power_off() {
     esp_deep_sleep_start();
 }
 
+// BOOT: a short press (released before 0.8 s) toggles the screen; holding ~3 s powers off.
 static void poll_boot_button() {
     static uint32_t down_at = 0;
     static bool hinted = false;
+    static bool armed = false;  // ignore the press that woke the chip until BOOT is released once
     if (digitalRead(BOOT_PIN) == LOW) {
+        if (!armed) return;
         if (!down_at) down_at = millis();
-        screen_wake();  // every press (and holding) keeps the screen on
         uint32_t held = millis() - down_at;
-        if (held > 800 && !hinted) { hinted = true; ui_toast("Mantener para apagar..."); }
+        if (held > 800 && !hinted) {
+            hinted = true;
+            screen_wake();  // so the hint (and the power-off toast) can be seen
+            ui_toast("Mantener para apagar...");
+        }
         if (held >= POWER_HOLD_MS) power_off();
     } else {
+        if (down_at && !hinted && millis() - down_at >= 30) {  // 30 ms: debounce
+            if (g_screen_off) screen_wake();
+            else screen_sleep();
+        }
+        armed = true;
         down_at = 0;
         hinted = false;
     }
@@ -366,7 +376,6 @@ void loop() {
         bool vbus = amoled.isVbusIn();
         if (vbus == net_on_battery()) {  // source changed: refresh the battery icon now
             last_batt = 0;
-            screen_wake();  // plugging in or out shows the screen (and restarts the timeout)
         }
         net_set_on_battery(!vbus);
         ble_key_set_battery(!vbus);
@@ -389,11 +398,6 @@ void loop() {
         lv_obj_set_style_translate_x(lv_scr_act(), shift - 2, 0);
         lv_obj_set_style_translate_y(lv_scr_act(), 2 - shift, 0);
     }
-
-    // Off when the rule says so (on battery and idle); back on if it no longer does (USB, setting).
-    bool want_off = !splash && config_screen_off(g_cfg, g_on_battery, lv_disp_get_inactive_time(NULL));
-    if (want_off) screen_sleep();
-    else if (g_screen_off) screen_wake();
 
     if (!g_screen_off) lv_timer_handler();
     delay(g_screen_off ? 20 : 5);
