@@ -21,7 +21,8 @@ static void flush(lv_disp_drv_t *d, const lv_area_t *a, lv_color_t *c) {
     lv_disp_flush_ready(d);
 }
 
-static uint32_t now_ms() { return 1000000; }
+static uint32_t s_clock = 1000000;
+static uint32_t now_ms() { return s_clock; }
 
 // Fake touch: a queue of taps fed to LVGL as press/release (for navigation scenes).
 static lv_point_t s_tap_pt;
@@ -60,6 +61,15 @@ int main(int argc, char **argv) {
     static lv_disp_drv_t drv;
     lv_disp_drv_init(&drv);
     drv.hor_res = W; drv.ver_res = H; drv.flush_cb = flush; drv.draw_buf = &db; drv.full_refresh = 1;
+    if (getenv("CW_PARTIAL")) {  // like the device: partial refresh, even-aligned areas (LV_Helper)
+        drv.full_refresh = 0;
+        drv.rounder_cb = [](lv_disp_drv_t *, lv_area_t *a) {
+            if (a->x1 & 1) a->x1--;
+            if (!(a->x2 & 1)) a->x2++;
+            if (a->y1 & 1) a->y1--;
+            if (!(a->y2 & 1)) a->y2++;
+        };
+    }
     lv_disp_drv_register(&drv);
     static lv_indev_drv_t idrv;
     lv_indev_drv_init(&idrv);
@@ -108,11 +118,25 @@ int main(int argc, char **argv) {
 
     if (const char *fs = getenv("CW_FONT")) ui_set_font_size((uint8_t)atoi(fs));  // 0..2
     ui_init(now_ms);
+    if (const char *sh = getenv("CW_SHIFT")) {  // burn-in nudge as in main.cpp (shift 0..4)
+        int shift = atoi(sh);
+        lv_obj_set_style_translate_x(lv_scr_act(), shift - 2, 0);
+        lv_obj_set_style_translate_y(lv_scr_act(), 2 - shift, 0);
+    }
     ui_set_battery(78, false, true);
 
     if (strcmp(sc, "splash")) ui_show_splash(false);
     if (!strcmp(sc, "splash")) {
         ui_render(st, cfg);
+    } else if (!strcmp(sc, "alert-timeout") || !strcmp(sc, "alert-tap")) {
+        // The alert goes away (8 s timeout or a tap): the page under it must come back as it was.
+        ui_render(st, cfg);
+        pump(3);
+        ui_show_drop_alert(cw::SOL, -7.42, 6, 8000);
+        pump(20);
+        if (!strcmp(sc, "alert-tap")) tap(W / 2, H / 2);
+        else { s_clock += 9000; ui_tick(); }
+        pump(20);
     } else if (!strcmp(sc, "alert")) {
         ui_render(st, cfg);
         ui_show_drop_alert(cw::SOL, -7.42, 6, 8000);
@@ -155,7 +179,7 @@ int main(int argc, char **argv) {
         if (!strcmp(sc, "market")) ui_goto_page(3);
     }
     for (int i = 0; i < 5; ++i) { lv_tick_inc(50); lv_timer_handler(); }
-    lv_obj_invalidate(lv_scr_act());
+    if (!getenv("CW_PARTIAL")) lv_obj_invalidate(lv_scr_act());
     lv_refr_now(NULL);
     FILE *f = fopen(argv[4], "wb");
     fwrite(fb.data(), 1, fb.size(), f);
