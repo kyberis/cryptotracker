@@ -186,6 +186,14 @@
           </select>
         </div>
         <div>
+          <label for="batteryScreen">Screen on battery</label>
+          <select id="batteryScreen">
+            <option value="10">Off 10 s after the last touch</option><option value="15">Off 15 s after the last touch</option>
+            <option value="30">Off 30 s after the last touch</option><option value="60">Off 1 min after the last touch</option>
+            <option value="300">Off 5 min after the last touch</option><option value="0">Always on</option>
+          </select>
+        </div>
+        <div>
           <label for="interval">Read balances (on USB) every</label>
           <select id="interval">
             <option value="1">1 minute</option><option value="2">2 minutes</option><option value="5">5 minutes</option>
@@ -573,6 +581,7 @@ function fillForm(cfg) {
   if (!$('priceInterval').value) $('priceInterval').add(new Option(`Every ${cfg.price_interval_s} seconds`, cfg.price_interval_s, true, true));
   $('batteryInterval').value = String(cfg.battery_interval_min ?? 5);
   if (!$('batteryInterval').value) $('batteryInterval').add(new Option(`Every ${cfg.battery_interval_min} minutes`, cfg.battery_interval_min, true, true));
+  setSelect('batteryScreen', cfg.battery_screen_s ?? 15, v => `Off ${v} s after the last touch`);
   $('lockEnabled').checked = !!cfg.lock_enabled;
   setSelect('lockRssi', cfg.lock_rssi ?? -85, v => `Custom (${v} dBm)`);
   $('lockPrices').checked = cfg.lock_show_prices ?? true;
@@ -622,6 +631,7 @@ async function save() {
     balance_interval_min: +$('interval').value,
     price_interval_s: +$('priceInterval').value,
     battery_interval_min: +$('batteryInterval').value,
+    battery_screen_s: +$('batteryScreen').value,
     brightness: +$('brightness').value,
     rotation: +$('rotation').value,
     font_size: +$('fontSize').value,
