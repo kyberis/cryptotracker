@@ -23,6 +23,17 @@ static void test_drop_from_peak() {
     TEST_ASSERT_EQUAL_DOUBLE(0.0, drop_from_peak_pct(100, 101));  // above peak: clamp
 }
 
+static void test_rise_from_low() {
+    TEST_ASSERT_DOUBLE_WITHIN(1e-9, 5.0, rise_from_low_pct(100, 105));
+    TEST_ASSERT_EQUAL_DOUBLE(0.0, rise_from_low_pct(0, 105));    // no reference: no alert
+    TEST_ASSERT_EQUAL_DOUBLE(0.0, rise_from_low_pct(100, 0));
+    TEST_ASSERT_EQUAL_DOUBLE(0.0, rise_from_low_pct(100, 99));   // below the low: clamp
+    // Levels work like the drop's, on the negated rise: +5% -> 1, +10.2% -> 2, back under +4% -> re-arm.
+    TEST_ASSERT_EQUAL(1, next_alert_level(0, -rise_from_low_pct(100, 105), 5));
+    TEST_ASSERT_EQUAL(2, next_alert_level(1, -rise_from_low_pct(100, 110.2), 5));
+    TEST_ASSERT_EQUAL(0, next_alert_level(2, -rise_from_low_pct(100, 103.9), 5));
+}
+
 static void test_alert_level() {
     TEST_ASSERT_EQUAL(0, next_alert_level(0, -3.9, 5));
     TEST_ASSERT_EQUAL(1, next_alert_level(0, -5.0, 5));
@@ -56,6 +67,7 @@ int main() {
     UNITY_BEGIN();
     RUN_TEST(test_classify);
     RUN_TEST(test_drop_from_peak);
+    RUN_TEST(test_rise_from_low);
     RUN_TEST(test_alert_level);
     RUN_TEST(test_window_size);
     RUN_TEST(test_flash_due);

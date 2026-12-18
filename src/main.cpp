@@ -85,9 +85,9 @@ static const uint32_t POWER_HOLD_MS = 3000;
 
 static void on_power_off() { g_power_off = true; }
 
-// ── screen sleep on battery ─────────────────────────────────────────────────
-// On battery the panel turns off battery_screen_s after the last touch or button press.
-// BOOT (or RST, which reboots) turns it back on; touches don't, so a pocket can't wake it.
+// ── screen on/off ───────────────────────────────────────────────────────────
+// The screen never turns itself off (on USB or battery): a short BOOT press toggles it.
+// Touches don't wake it, so a pocket can't; an alert, a test alert or a saved config do.
 // While off, LVGL isn't run (nothing is flushed to the sleeping panel) and touch is ignored;
 // widgets still update and the screen is redrawn whole on wake.
 static bool g_screen_off = false;
@@ -99,7 +99,6 @@ static lv_indev_t *touch_indev() {
 }
 
 static void screen_wake() {
-    lv_disp_trig_activity(NULL);  // restarts the timeout
     if (!g_screen_off) return;
     g_screen_off = false;
     amoled.disp_wakeup();
@@ -137,16 +136,27 @@ static void power_off() {
     esp_deep_sleep_start();
 }
 
+// BOOT: a short press (released before 0.8 s) toggles the screen; holding ~3 s powers off.
 static void poll_boot_button() {
     static uint32_t down_at = 0;
     static bool hinted = false;
+    static bool armed = false;  // ignore the press that woke the chip until BOOT is released once
     if (digitalRead(BOOT_PIN) == LOW) {
+        if (!armed) return;
         if (!down_at) down_at = millis();
-        screen_wake();  // every press (and holding) keeps the screen on
         uint32_t held = millis() - down_at;
-        if (held > 800 && !hinted) { hinted = true; ui_toast("Mantener para apagar..."); }
+        if (held > 800 && !hinted) {
+            hinted = true;
+            screen_wake();  // so the hint (and the power-off toast) can be seen
+            ui_toast("Mantener para apagar...");
+        }
         if (held >= POWER_HOLD_MS) power_off();
     } else {
+        if (down_at && !hinted && millis() - down_at >= 30) {  // 30 ms: debounce
+            if (g_screen_off) screen_wake();
+            else screen_sleep();
+        }
+        armed = true;
         down_at = 0;
         hinted = false;
     }
@@ -167,19 +177,20 @@ static void on_ui_bench(JsonObject o) {
     o["dma_block"] = heap_caps_get_largest_free_block(MALLOC_CAP_DMA);
 }
 
-// Configurator "Test alert": same screen as a real drop, on the coin you hold most of
-// (by value), at the configured threshold. Doesn't touch the real alert state.
-static void on_test_alert() {
+// Configurator "Test alert": same screen as a real drop (or rise), on the coin you hold most
+// of (by value), at the configured threshold. Doesn't touch the real alert state.
+static void on_test_alert(bool rise) {
     int pick = 0;
     double best = -1;
     for (int a = 0; a < cw::ASSET_COUNT; ++a) {
         double v = asset_value(g_state, (cw::Asset)a);
         if (g_cfg.wallet_count[a] && v > best) { best = v; pick = a; }
     }
-    double pct = -(double)(g_cfg.alert_drop_pct ? g_cfg.alert_drop_pct : 5) - 0.4;
-    CW_LOG("[ALERT] test %s %.1f%%\n", cw::asset_symbol((cw::Asset)pick), pct);
+    uint8_t step = rise ? g_cfg.alert_rise_pct : g_cfg.alert_drop_pct;
+    double pct = ((double)(step ? step : 5) + 0.4) * (rise ? 1 : -1);
+    CW_LOG("[ALERT] test %s %+.1f%%\n", cw::asset_symbol((cw::Asset)pick), pct);
     screen_wake();
-    ui_show_drop_alert((cw::Asset)pick, pct, g_cfg.alert_window_h, 8000);
+    ui_show_price_alert((cw::Asset)pick, pct, g_cfg.alert_window_h, 8000);
 }
 
 // The serial command handler and LVGL both run here; 8 KB (default) overflowed on "set".
@@ -245,31 +256,44 @@ static bool splash_done() {
     return false;
 }
 
-// Price-drop alert. Fires when a held coin falls N%, 2N%, 3N%... below its high over the
-// last alert_window_h hours (one alert per level), re-arms once it is back above -(N-1)%.
-// Only on fresh network prices: values restored from flash at boot never trigger it.
+// Price alerts, per held coin, over the last alert_window_h hours:
+//  - drop (red): N%, 2N%, 3N%... below the window high; re-arms once back above -(N-1)%.
+//  - rise (green): M%, 2M%... above the window low; re-arms once back under +(M-1)%.
+// One alert per level. If both fire in one round the drop wins (the rise re-fires only at its
+// next level). Only on fresh network prices: values restored from flash at boot never trigger it.
+static int8_t g_rise_level[cw::ASSET_COUNT];
 static uint32_t g_alert_prices_at = 0;
-static void check_drop_alerts(bool show) {
-    if (!g_cfg.alert_drop_pct || !g_state.prices_at_ms || g_state.prices_at_ms == g_alert_prices_at) return;
+static void check_price_alerts(bool show) {
+    if ((!g_cfg.alert_drop_pct && !g_cfg.alert_rise_pct) || !g_state.prices_at_ms ||
+        g_state.prices_at_ms == g_alert_prices_at)
+        return;
     g_alert_prices_at = g_state.prices_at_ms;
-    const double step = g_cfg.alert_drop_pct;
-    int worst = -1;
-    int8_t worst_lvl = 0;
-    double worst_drop = 0;
+    int drop_a = -1, rise_a = -1;
+    int8_t drop_lvl = 0, rise_lvl = 0;
+    double drop_pct = 0, rise_pct = 0;
     for (int a = 0; a < cw::ASSET_COUNT; ++a) {
         const AssetState &as = g_state.assets[a];
         if (!as.price_ok || !as.peak_ok || g_cfg.wallet_count[a] == 0) continue;
-        double d = cw::drop_from_peak_pct(as.peak_win, as.price);
-        int8_t lvl = cw::next_alert_level(g_alert_level[a], d, step);
-        if (lvl > g_alert_level[a] && lvl > worst_lvl) { worst_lvl = lvl; worst = a; worst_drop = d; }
-        g_alert_level[a] = lvl;
+        if (g_cfg.alert_drop_pct) {
+            double d = cw::drop_from_peak_pct(as.peak_win, as.price);
+            int8_t lvl = cw::next_alert_level(g_alert_level[a], d, g_cfg.alert_drop_pct);
+            if (lvl > g_alert_level[a] && lvl > drop_lvl) { drop_lvl = lvl; drop_a = a; drop_pct = d; }
+            g_alert_level[a] = lvl;
+        }
+        if (g_cfg.alert_rise_pct) {
+            double r = cw::rise_from_low_pct(as.low_win, as.price);
+            int8_t lvl = cw::next_alert_level(g_rise_level[a], -r, g_cfg.alert_rise_pct);
+            if (lvl > g_rise_level[a] && lvl > rise_lvl) { rise_lvl = lvl; rise_a = a; rise_pct = r; }
+            g_rise_level[a] = lvl;
+        }
     }
-    if (worst >= 0 && show) {
-        CW_LOG("[ALERT] %s %.2f%% vs %uh high\n", cw::asset_symbol((cw::Asset)worst), worst_drop,
-               (unsigned)g_cfg.alert_window_h);
-        screen_wake();  // a drop alert turns the screen on
-        ui_show_drop_alert((cw::Asset)worst, worst_drop, g_cfg.alert_window_h, 8000);
-    }
+    int a = drop_a >= 0 ? drop_a : rise_a;
+    double pct = drop_a >= 0 ? drop_pct : rise_pct;
+    if (a < 0 || !show) return;
+    CW_LOG("[ALERT] %s %+.2f%% vs %uh %s\n", cw::asset_symbol((cw::Asset)a), pct, (unsigned)g_cfg.alert_window_h,
+           pct < 0 ? "high" : "low");
+    screen_wake();  // an alert turns the screen on
+    ui_show_price_alert((cw::Asset)a, pct, g_cfg.alert_window_h, 8000);
 }
 
 // Price-update flash: compares each fresh network price with the previous one from the
@@ -325,7 +349,10 @@ void loop() {
             delay(800);
             ESP.restart();
         }
-        if (config_alert_changed(g_alert_cfg, g_cfg)) memset(g_alert_level, 0, sizeof g_alert_level);  // new threshold/window
+        if (config_alert_changed(g_alert_cfg, g_cfg)) {  // new threshold/window
+            memset(g_alert_level, 0, sizeof g_alert_level);
+            memset(g_rise_level, 0, sizeof g_rise_level);
+        }
         g_alert_cfg = g_cfg;
         amoled.setBrightness(g_cfg.brightness);
         net_update_config(g_cfg);
@@ -340,7 +367,7 @@ void loop() {
         ui_render(g_state, g_cfg);
         // While locked the baselines keep moving (no stale alert on unlock) but nothing is shown.
         check_price_flash(!splash && !is_locked());
-        if (!splash) check_drop_alerts(!is_locked());
+        if (!splash) check_price_alerts(!is_locked());
     }
 
     // Power source: checked often so plugging in speeds prices up within seconds.
@@ -349,7 +376,6 @@ void loop() {
         bool vbus = amoled.isVbusIn();
         if (vbus == net_on_battery()) {  // source changed: refresh the battery icon now
             last_batt = 0;
-            screen_wake();  // plugging in or out shows the screen (and restarts the timeout)
         }
         net_set_on_battery(!vbus);
         ble_key_set_battery(!vbus);
@@ -372,11 +398,6 @@ void loop() {
         lv_obj_set_style_translate_x(lv_scr_act(), shift - 2, 0);
         lv_obj_set_style_translate_y(lv_scr_act(), 2 - shift, 0);
     }
-
-    // Off when the rule says so (on battery and idle); back on if it no longer does (USB, setting).
-    bool want_off = !splash && config_screen_off(g_cfg, g_on_battery, lv_disp_get_inactive_time(NULL));
-    if (want_off) screen_sleep();
-    else if (g_screen_off) screen_wake();
 
     if (!g_screen_off) lv_timer_handler();
     delay(g_screen_off ? 20 : 5);

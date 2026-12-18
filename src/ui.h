@@ -26,7 +26,9 @@ void ui_show_setup(bool show, const char *device_id);
 void ui_show_splash(bool show);
 // Full-screen pulsing red alert for a price drop of `drop_pct` below the high of the last
 // `window_h` hours (tap to dismiss; hides after `ms`).
-void ui_show_drop_alert(cw::Asset a, double drop_pct, uint8_t window_h, uint32_t ms);
+// Full-screen pulsing alert: red "CAIDA" when pct < 0 (drop below the window high), green "SUBA"
+// when pct > 0 (rise above the window low). Tap or `ms` dismisses it.
+void ui_show_price_alert(cw::Asset a, double pct, uint8_t window_h, uint32_t ms);
 // Subtle one-shot flash on a price update: the asset's dashboard tile (and the detail price
 // if that asset is shown) tints green (up), orange (down) or red (big drop) and fades out.
 void ui_flash_price(cw::Asset a, cw::PriceMove m);

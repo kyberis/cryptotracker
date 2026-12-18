@@ -16,13 +16,13 @@ void config_defaults(CwConfig &c) {
     c.balance_interval_min = 5;
     c.price_interval_s = 10;
     c.battery_interval_min = 5;
-    c.battery_screen_s = 15;
     c.brightness = 200;
     c.rotation = 1;  // landscape, USB-C on the left
     c.font_size = 1;
     c.currency2 = EUR;
     c.alert_drop_pct = 5;
     c.alert_window_h = 6;
+    c.alert_rise_pct = 5;
     c.flash_enabled = true;
     c.flash_red_pct = 0.5f;
     c.lock_rssi = -85;
@@ -52,16 +52,13 @@ uint32_t config_balance_every_ms(const CwConfig &c, bool on_battery) {
     return m * 60000UL;
 }
 
-bool config_screen_off(const CwConfig &c, bool on_battery, uint32_t idle_ms) {
-    return on_battery && c.battery_screen_s && idle_ms >= c.battery_screen_s * 1000UL;
-}
-
 static bool valid_url(const char *u) {
     return u && strncmp(u, "https://", 8) == 0 && strlen(u) > 10 && strlen(u) < CW_URL_LEN;
 }
 
 bool config_alert_changed(const CwConfig &a, const CwConfig &b) {
-    return a.alert_drop_pct != b.alert_drop_pct || a.alert_window_h != b.alert_window_h;
+    return a.alert_drop_pct != b.alert_drop_pct || a.alert_rise_pct != b.alert_rise_pct ||
+           a.alert_window_h != b.alert_window_h;
 }
 
 bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t err_len) {
@@ -122,11 +119,6 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         if (m < 1 || m > 60) { snprintf(err, err_len, "battery_interval_min must be 1..60"); return false; }
         c.battery_interval_min = (uint16_t)m;
     }
-    if (!in["battery_screen_s"].isNull()) {
-        int v = in["battery_screen_s"].is<int>() ? in["battery_screen_s"].as<int>() : -1;
-        if (v != 0 && (v < 5 || v > 600)) { snprintf(err, err_len, "battery_screen_s must be 0 or 5..600"); return false; }
-        c.battery_screen_s = (uint16_t)v;
-    }
     if (in["brightness"].is<int>()) {
         int b = in["brightness"];
         if (b < 8 || b > 255) { snprintf(err, err_len, "brightness must be 8..255"); return false; }
@@ -153,6 +145,11 @@ bool config_apply_json(CwConfig &live, JsonVariantConst in, char *err, size_t er
         int d = in["alert_drop_pct"];
         if (d < 0 || d > 50) { snprintf(err, err_len, "alert_drop_pct must be 0..50"); return false; }
         c.alert_drop_pct = (uint8_t)d;
+    }
+    if (in["alert_rise_pct"].is<int>()) {
+        int d = in["alert_rise_pct"];
+        if (d < 0 || d > 50) { snprintf(err, err_len, "alert_rise_pct must be 0..50"); return false; }
+        c.alert_rise_pct = (uint8_t)d;
     }
     if (!in["alert_window_h"].isNull()) {
         int w = in["alert_window_h"].is<int>() ? in["alert_window_h"].as<int>() : -1;
@@ -229,12 +226,12 @@ void config_to_json(const CwConfig &c, JsonObject out, bool include_secrets) {
     out["balance_interval_min"] = c.balance_interval_min;
     out["price_interval_s"] = c.price_interval_s;
     out["battery_interval_min"] = c.battery_interval_min;
-    out["battery_screen_s"] = c.battery_screen_s;
     out["brightness"] = c.brightness;
     out["rotation"] = c.rotation;
     out["font_size"] = c.font_size;
     out["alert_drop_pct"] = c.alert_drop_pct;
     out["alert_window_h"] = c.alert_window_h;
+    out["alert_rise_pct"] = c.alert_rise_pct;
     out["flash_enabled"] = c.flash_enabled;
     out["lock_enabled"] = c.lock_enabled;
     out["lock_rssi"] = c.lock_rssi;

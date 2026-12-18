@@ -132,14 +132,17 @@ int main(int argc, char **argv) {
         // The alert goes away (8 s timeout or a tap): the page under it must come back as it was.
         ui_render(st, cfg);
         pump(3);
-        ui_show_drop_alert(cw::SOL, -7.42, 6, 8000);
+        ui_show_price_alert(cw::SOL, -7.42, 6, 8000);
         pump(20);
         if (!strcmp(sc, "alert-tap")) tap(W / 2, H / 2);
         else { s_clock += 9000; ui_tick(); }
         pump(20);
+    } else if (!strcmp(sc, "alert-rise")) {
+        ui_render(st, cfg);
+        ui_show_price_alert(cw::ETH, 6.31, 6, 8000);
     } else if (!strcmp(sc, "alert")) {
         ui_render(st, cfg);
-        ui_show_drop_alert(cw::SOL, -7.42, 6, 8000);
+        ui_show_price_alert(cw::SOL, -7.42, 6, 8000);
     } else if (!strcmp(sc, "flash")) {
         ui_render(st, cfg);
         ui_flash_price(cw::BTC, cw::MOVE_UP);

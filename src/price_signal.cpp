@@ -16,6 +16,12 @@ double drop_from_peak_pct(double peak, double price) {
     return d < 0 ? d : 0;
 }
 
+double rise_from_low_pct(double low, double price) {
+    if (low <= 0 || price <= 0) return 0;
+    double r = (price / low - 1) * 100;
+    return r > 0 ? r : 0;
+}
+
 int8_t next_alert_level(int8_t level, double drop_pct, double step) {
     if (step <= 0 || drop_pct > -(step - 1)) return 0;
     int8_t lvl = (int8_t)(-drop_pct / step + 1e-9);
